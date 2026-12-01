@@ -200,7 +200,7 @@ class UsageCacheTest(unittest.TestCase):
         for path in self.fx.files.values():
             os.utime(path, (later, later))
         self.collect(now=time.time())
-        cache_file = self.fx.cache / 'usage-v2.json'
+        cache_file = self.fx.cache / self.usage.CACHE_NAME
         month_before = json.loads(cache_file.read_text())['month']
         result = self.collect(now=next_month(time.time(), day=3))
         self.assertEqual(result['_cache']['parsed'], 5)
@@ -213,12 +213,12 @@ class UsageCacheTest(unittest.TestCase):
         result = self.collect()
         self.assertEqual(result['_cache']['parsed'], 4)
         self.assertEqual(strip(result), self.legacy(self.fx.proj))
-        data = json.loads((self.fx.cache / 'usage-v2.json').read_text())
+        data = json.loads((self.fx.cache / self.usage.CACHE_NAME).read_text())
         self.assertEqual(len(data['files']), 4)
 
     def test_캐시에는_세션_본문이나_경로를_평문으로_두지_않는다(self):
         self.collect()
-        text = (self.fx.cache / 'usage-v2.json').read_text()
+        text = (self.fx.cache / self.usage.CACHE_NAME).read_text()
         for secret in (str(self.fx.proj), str(self.fx.other), str(self.fx.home), 'forge task', '안녕', 'a.jsonl'):
             self.assertNotIn(secret, text)
         self.assertIn('review:pr', text)  # 스킬 이름 집계만 남음
@@ -227,16 +227,16 @@ class UsageCacheTest(unittest.TestCase):
         out = subprocess.run([sys.executable, '-I', str(SCRIPT), str(self.fx.proj)], env=self.fx.env(), capture_output=True, text=True, check=True)
         data = json.loads(out.stdout)
         self.assertEqual(strip(data), self.legacy(self.fx.proj))
-        self.assertTrue((self.fx.cache / 'usage-v2.json').exists())
+        self.assertTrue((self.fx.cache / self.usage.CACHE_NAME).exists())
 
     def test_캐시가_깨져_있어도_다시_만든다(self):
         self.fx.cache.mkdir(parents=True)
-        (self.fx.cache / 'usage-v2.json').write_text('{broken')
+        (self.fx.cache / self.usage.CACHE_NAME).write_text('{broken')
         self.assertEqual(strip(self.collect()), self.legacy(self.fx.proj))
 
     def test_필드가_빠지거나_타입이_틀린_캐시_항목만_다시_파싱한다(self):
         expected = strip(self.collect())
-        cache_file = self.fx.cache / 'usage-v2.json'
+        cache_file = self.fx.cache / self.usage.CACHE_NAME
         data = json.loads(cache_file.read_text())
         keys = sorted(data['files'])
         self.assertEqual(len(keys), 5)
@@ -251,12 +251,72 @@ class UsageCacheTest(unittest.TestCase):
 
     def test_잘못된_항목만_재파싱_횟수(self):
         self.collect()
-        cache_file = self.fx.cache / 'usage-v2.json'
+        cache_file = self.fx.cache / self.usage.CACHE_NAME
         data = json.loads(cache_file.read_text())
         key = sorted(data['files'])[0]
         del data['files'][key]['cost']
         cache_file.write_text(json.dumps(data))
         self.assertEqual(self.collect()['_cache'], {'parsed': 1, 'reused': 4})
+
+    def test_같은_assistant_message가_여러_줄에_반복돼도_비용은_한_번만(self):
+        # 실제 세션 로그는 한 assistant 메시지(하나의 id)가 content block 수만큼 여러 줄에
+        # usage를 그대로 들고 반복돼 나타난다(관찰: 같은 id가 평균 2회 가까이 반복, 계정 전체
+        # 비용이 약 2배로 부풀려짐). id가 같으면 한 번만 더해야 한다.
+        usage = {'input_tokens': 1000, 'output_tokens': 2000, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}
+        repeated = {'type': 'assistant', 'cwd': str(self.fx.sub), 'message': {
+            'id': 'msg_dup', 'model': 'claude-sonnet-5-5', 'usage': usage, 'content': [
+                {'type': 'tool_use', 'id': 'd1', 'name': 'Bash', 'input': {'command': 'echo hi'}}]}}
+        path = self.fx.write('.claude/projects/pdup/d.jsonl', jl(repeated, repeated, repeated))
+        once = self.usage.claude_cost(usage, 'claude-sonnet-5-5')
+        record = self.usage.parse_claude_file(str(path))
+        self.assertAlmostEqual(record['cost'], once)  # 3번 반복돼도 1번 치만
+
+    def test_message_id가_없으면_안전하게_그대로_더한다(self):
+        # id 없는 합성 메시지(기존 테스트 fixture들)는 지금까지와 동일하게 매번 더해집니다 —
+        # dedup은 id가 있을 때만 걸리는 안전한 보강이라, id 없는 호출부는 영향받지 않습니다.
+        usage = {'input_tokens': 1000, 'output_tokens': 2000, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}
+        no_id = {'type': 'assistant', 'cwd': str(self.fx.sub), 'message': {'model': 'claude-sonnet-5-5', 'usage': usage, 'content': []}}
+        path = self.fx.write('.claude/projects/pnoid/e.jsonl', jl(no_id, no_id))
+        once = self.usage.claude_cost(usage, 'claude-sonnet-5-5')
+        record = self.usage.parse_claude_file(str(path))
+        self.assertAlmostEqual(record['cost'], once * 2)
+
+    def test_파일_mtime은_이번_달이어도_지난달_줄은_비용에서_뺀다(self):
+        # 세션 파일 하나가 지난달에 시작해 이번 달까지 이어지면(흔한 경우), 파일의 mtime은
+        # "이번 달"이라 스캔 대상에 들지만, 그 안에는 지난달에 쓴 줄도 섞여 있다. 줄마다
+        # timestamp로 실제 이번 달 몫만 집계해야 한다(파일 전체를 통째로 더하면 안 됨).
+        now = time.time()
+        t = time.localtime(now)
+        cutoff = month_start(now)
+        last_y, last_m = (t.tm_year - 1, 12) if t.tm_mon == 1 else (t.tm_year, t.tm_mon - 1)
+        last_month_ts = f'{last_y:04d}-{last_m:02d}-15T00:00:00.000Z'
+        this_month_ts = f'{t.tm_year:04d}-{t.tm_mon:02d}-02T00:00:00.000Z'
+        usage = {'input_tokens': 1000, 'output_tokens': 2000, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}
+        old = {'type': 'assistant', 'timestamp': last_month_ts, 'cwd': str(self.fx.sub),
+               'message': {'id': 'msg_old', 'model': 'claude-sonnet-5-5', 'usage': usage, 'content': []}}
+        new = {'type': 'assistant', 'timestamp': this_month_ts, 'cwd': str(self.fx.sub),
+               'message': {'id': 'msg_new', 'model': 'claude-sonnet-5-5', 'usage': usage, 'content': []}}
+        path = self.fx.write('.claude/projects/pmonth/f.jsonl', jl(old, new))
+        once = self.usage.claude_cost(usage, 'claude-sonnet-5-5')
+        record = self.usage.parse_claude_file(str(path), cutoff=cutoff)
+        self.assertAlmostEqual(record['cost'], once)  # 지난달 줄은 빠지고 이번 달 줄 1개 치만
+
+    def test_codex도_파일_mtime만으로_지난달_record를_같이_더하지_않는다(self):
+        now = time.time()
+        t = time.localtime(now)
+        cutoff = month_start(now)
+        last_y, last_m = (t.tm_year - 1, 12) if t.tm_mon == 1 else (t.tm_year, t.tm_mon - 1)
+        last_month_ts = f'{last_y:04d}-{last_m:02d}-15T00:00:00.000Z'
+        this_month_ts = f'{t.tm_year:04d}-{t.tm_mon:02d}-02T00:00:00.000Z'
+        cu = {'input_tokens': 5000, 'cached_input_tokens': 1000, 'output_tokens': 700}
+        path = self.fx.write('.codex/sessions/2026/11/month.jsonl', jl(
+            {'type': 'session_meta', 'payload': {'cwd': str(self.fx.sub)}},
+            {'type': 'token_usage_record', 'timestamp': last_month_ts, 'payload': {'usage': cu}},
+            {'type': 'token_usage_record', 'timestamp': this_month_ts, 'payload': {'usage': cu}},
+        ))
+        once = self.usage.codex_cost(cu)
+        record = self.usage.parse_codex_file(str(path), cutoff=cutoff)
+        self.assertAlmostEqual(record['cost'], once)
 
     def test_valid_record(self):
         ok = {'cost': 0, 'skill': False, 'forge': True, 'skills': {'a': 2}, 'places': ['h'], 'mtime': 1, 'size': 2}

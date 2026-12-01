@@ -3,22 +3,43 @@
 usage.py <경로>  →  JSON(기존 형식 그대로) 출력.
 
 실행은 프로세스 단위라 메모리 캐시가 남지 않으므로, 세션 파일별 집계만 캐시 파일
-(기본 ~/.cache/herdr-agent-board/usage-v2.json, HERDR_AGENT_BOARD_CACHE 또는
+(기본 ~/.cache/herdr-agent-board/usage-v{CACHE_VERSION}.json, HERDR_AGENT_BOARD_CACHE 또는
 XDG_CACHE_HOME로 변경)에 저장합니다. 파일의 mtime·size가 같으면 다시 파싱하지 않고,
 달이 바뀌면 캐시 전체를 버립니다. 캐시에는 세션 본문·명령·경로를 평문으로 두지 않습니다:
 파일 키와 cwd는 해시(cwd는 조상 경로 해시 목록)로만, 그 밖에는 비용·스킬 이름·사용 여부만.
 계정 전체 비용은 경로와 무관한 파일별 집계의 합이라, 다른 경로를 열어도 다시 읽지 않습니다.
+파일의 mtime으로 "이번 달에 건드려졌는지"만 먼저 거르고, 그 안의 줄들은 각자의
+timestamp로 다시 한번 이번 달 것만 골라 더합니다 — 지난달에 시작해 이번 달까지
+이어지는 세션 파일의 지난달 몫까지 통째로 더해지지 않도록.
 """
-import glob, hashlib, json, os, re, sys, tempfile, time
+import calendar, glob, hashlib, json, os, re, sys, tempfile, time
 from collections import Counter
 from pathlib import Path
 
-CACHE_VERSION = 2
+CACHE_VERSION = 4  # bumped: parse_*_file now also drops lines dated before the month cutoff
+                   # (a long-running session file keeps its mtime "this month" while most of
+                   # its lines are from last month — those used to be counted in full)
 CACHE_NAME = f'usage-v{CACHE_VERSION}.json'
 forge_command = re.compile(r'(?:^|[;&|\s`])(?:\S*/)?forge\s+(?:task|gate|verify|card|resume|risk|confirm-plan|approve|pr|vault|mcp)(?:\s|$)')
 SKILL_NAME = re.compile(r'[\w:./-]{1,120}')
 # usage·tool_use가 없는 Claude 줄에서 최상위 cwd 후보를 찾는 사전 필터(아래 parse_claude_file 참고)
 CWD_LITERAL = re.compile(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
+ISO_TS = re.compile(r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})')
+
+
+def event_epoch(ts):
+    """이벤트의 "timestamp" 필드(UTC, 끝에 Z)를 epoch로. 형식이 아니거나 없으면 None —
+    월 경계 판정에 쓸 수 없다는 뜻이라, 호출부는 이때 그 줄을 안전하게(기존처럼) 포함시킨다."""
+    if not isinstance(ts, str):
+        return None
+    m = ISO_TS.match(ts)
+    if not m:
+        return None
+    y, mo, d, h, mi, s = (int(g) for g in m.groups())
+    try:
+        return calendar.timegm((y, mo, d, h, mi, s, 0, 0, 0))
+    except (ValueError, OverflowError):
+        return None
 
 
 # Anthropic first-party rates, $ per 1M tokens. cache_read/cache_write are
@@ -111,11 +132,13 @@ class Realpaths:
         return hit
 
 
-def parse_claude_file(filename, realpath=None):
+def parse_claude_file(filename, realpath=None, cutoff=None):
     realpath = realpath or Realpaths()
     cwds = set()        # 이 파일에 나온 최상위 cwd의 realpath
     seen_raw = set()    # 이미 처리한 최상위 cwd의 JSON 문자열 표현
     seen = set()
+    seen_msg = set()    # 이미 비용을 더한 assistant message id(같은 메시지가 content block마다
+                         # 한 줄씩 반복 기록되며 usage를 그대로 들고 있어, id당 한 번만 더합니다)
     used_skill = used_forge = False
     skill_names = []
     cost = 0.0
@@ -135,10 +158,18 @@ def parse_claude_file(filename, realpath=None):
             if isinstance(cwd, str):
                 seen_raw.add(json.dumps(cwd, ensure_ascii=False)[1:-1])
                 cwds.add(realpath(cwd))
+            # 세션 파일 하나가 지난달에 시작해 이번 달까지 이어지면(= mtime은 "이번 달"이라
+            # 파일 전체가 스캔 대상에 들지만) 그 줄 자체는 지난달 것일 수 있다. 이 줄의
+            # timestamp로 실제 월을 가려낸다; timestamp가 없거나 못 읽으면 안전하게 포함한다.
+            if cutoff is not None:
+                epoch = event_epoch(event.get('timestamp'))
+                if epoch is not None and epoch < cutoff:
+                    continue
             message = event.get('message') or {}
             if not isinstance(message, dict): continue
-            usage, model = message.get('usage'), message.get('model')
-            if isinstance(usage, dict) and isinstance(model, str):
+            usage, model, msg_id = message.get('usage'), message.get('model'), message.get('id')
+            if isinstance(usage, dict) and isinstance(model, str) and (not msg_id or msg_id not in seen_msg):
+                if msg_id: seen_msg.add(msg_id)
                 cost += claude_cost(usage, model)
             content = message.get('content')
             if not isinstance(content, list): continue
@@ -158,7 +189,7 @@ def parse_claude_file(filename, realpath=None):
     return {'cost': cost, 'skill': used_skill, 'forge': used_forge, 'skills': dict(Counter(skill_names)), 'places': places}
 
 
-def parse_codex_file(filename, realpath=None):
+def parse_codex_file(filename, realpath=None, cutoff=None):
     realpath = realpath or Realpaths()
     place = None  # 마지막 session_meta의 cwd(기존 구현과 같이 마지막 값이 프로젝트 판정)
     used_skill = used_forge = False
@@ -177,6 +208,11 @@ def parse_codex_file(filename, realpath=None):
             if '"token_usage_record"' in line:
                 try: event = json.loads(line)
                 except (ValueError, UnicodeError): continue
+                # Claude 쪽과 같은 이유: 파일은 이번 달 mtime이어도 이 레코드는 지난달 것일 수 있다.
+                if cutoff is not None:
+                    epoch = event_epoch(event.get('timestamp'))
+                    if epoch is not None and epoch < cutoff:
+                        continue
                 payload = event.get('payload') or {}
                 usage = payload.get('usage')
                 if isinstance(usage, dict): cost += codex_cost(usage)
@@ -184,6 +220,10 @@ def parse_codex_file(filename, realpath=None):
             if '"custom_tool_call"' not in line: continue
             try: event = json.loads(line)
             except (ValueError, UnicodeError): continue
+            if cutoff is not None:
+                epoch = event_epoch(event.get('timestamp'))
+                if epoch is not None and epoch < cutoff:
+                    continue
             payload = event.get('payload') or {}
             if payload.get('type') != 'custom_tool_call' or payload.get('name') != 'exec': continue
             text = payload.get('input')
@@ -251,7 +291,7 @@ def scan(kind, pattern, parser, cutoff, cache, fresh, stats, realpath):
             if valid_record(hit) and hit['mtime'] == st.st_mtime_ns and hit['size'] == st.st_size:
                 stats['reused'] += 1
             else:
-                hit = dict(parser(filename, realpath), mtime=st.st_mtime_ns, size=st.st_size)
+                hit = dict(parser(filename, realpath, cutoff), mtime=st.st_mtime_ns, size=st.st_size)
                 stats['parsed'] += 1
             fresh[key] = hit
             records.append(hit)
