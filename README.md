@@ -37,6 +37,7 @@ machine.
   (free-text search, status toggles, worktree-branch toggles) and a
   stable per-branch color dot so the same worktree always tags the same
   way.
+- **Cat garden (고양이 정원)** — the default view of the agent area: a pixel-art garden with one plot per Herdr space and one cat per terminal, whose pose shows its status (asleep = idle, walking = working, flag = done, '! 승인 대기' bubble = needs approval). See [Using the cat garden](#using-the-cat-garden).
 - **Path tabs** — the same tab, across every space on the current
   machine, as quick-jump pills; `⌘1`-`⌘9` jump straight to the Nth one.
 - **변경된 파일 (Changed files)** — every uncommitted change in the
@@ -95,7 +96,7 @@ changes.
 ![The cat garden with demo agents in several spaces: one garden plot per space with a name chip, a cat per terminal — sleeping, walking with '작업 중 · 단계 미지정', happy with a flag, and '! 승인 대기' bubbles — under a pixel sky with a fence and a ground strip of props](docs/screenshots/cat-garden.png)
 
 The agent area opens as a pixel-art garden; the **고양이 정원 / 칸반** toggle
-switches back to the kanban. Each Herdr space is one garden plot with a name
+in the agent area toolbar switches back to the kanban. Each Herdr space is one garden plot with a name
 chip (space name and cat count), and each terminal in that space is one cat
 with a name tag and a progress bar. A space with no agents shows an empty
 plot with a little sign. The pose shows the status, using only signals
@@ -125,7 +126,7 @@ Wandering cats stay on the ground strip and never cover agent cats.
 window (Xvfb, demo agents). All art is drawn for this repo; see
 `mods/board/ASSETS.md` and `mods/board/NOTES-garden.md`.
 
-The rightmost plot in the main shot above is a crowded space (monorepo, 10 terminals) drawn with mini cat slots; the same capture is saved as `docs/screenshots/cat-garden-crowded.png`.
+The rightmost plot in the main shot above is a crowded space (monorepo, 10 terminals) drawn with mini cat slots.
 
 ![The empty garden with no spaces: pixel sky, sun, clouds, fence and a ground strip of props, with a note that there are no spaces yet](docs/screenshots/cat-garden-empty.png)
 
@@ -169,7 +170,7 @@ worktree when you want a branch of its own.
 
 | Mod | Role |
 |---|---|
-| `mods/board` | kanban grid, sidebar, header, path tabs, pane header, filter bar |
+| `mods/board` | cat garden, kanban grid, sidebar, header, path tabs, pane header, filter bar |
 | `mods/board-changes` | flat list of every uncommitted change |
 | `mods/board-files` | lazy file tree with git status marks and html open-in-browser |
 | `mods/board-preview` | diff viewer / full-file preview (shared by board-files, board-changes, board-timeline) |
@@ -224,6 +225,14 @@ section (not tracked here, since it's a single shared file):
   }
 }
 ```
+
+## Using the cat garden
+
+- The agent area opens as the 고양이 정원 by default; the **고양이 정원 / 칸반** toggle in the agent area toolbar switches to the kanban.
+- **움직임 켬/끔** (right end of the garden toolbar) turns the cats' motion, clouds and wandering cats off.
+- Click a cat to focus its terminal.
+- Pose meanings: "잠 = 대기 · 걷기 = 작업 중 · 깃발 = 완료 · ! = 승인 대기".
+- Crowded plots use smaller cat slots; a too-narrow window, more than 40 agents, or a layout that can't fit shows a simple clickable list instead.
 
 ## Notes
 
