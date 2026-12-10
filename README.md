@@ -90,6 +90,47 @@ a flat view of every uncommitted path; the file tree underneath is lazy
 and marks `M`/`A`/`D`/`U` on files and on collapsed folders that contain
 changes.
 
+### Cat garden (고양이 정원)
+
+![The cat garden with demo agents in several spaces: one garden plot per space with a name chip, a cat per terminal — sleeping, walking with '작업 중 · 단계 미지정', happy with a flag, and '! 승인 대기' bubbles — under a pixel sky with a fence and a ground strip of props](docs/screenshots/cat-garden.png)
+
+The agent area opens as a pixel-art garden; the **고양이 정원 / 칸반** toggle
+switches back to the kanban. Each Herdr space is one garden plot with a name
+chip (space name and cat count), and each terminal in that space is one cat
+with a name tag and a progress bar. A space with no agents shows an empty
+plot with a little sign. The pose shows the status, using only signals
+Herdr actually reports:
+
+| Status | Cat |
+| --- | --- |
+| idle | curled up asleep on a cushion, with a floating "z Z" |
+| working | walking on the lawn, '작업 중 · 단계 미지정' (no phase is guessed) |
+| done | sitting happily with a small flag |
+| blocked | alert, with a '! 승인 대기' bubble at every cat size |
+
+Each plot has a resting side (left: idle and done cats) and a lawn (right:
+working and blocked cats). When a status changes, the cat walks across its
+plot with a native GPUI `transition()` (under 1 s; the latest status wins).
+There is no per-frame redraw timer, and motion pauses while the window is
+hidden. An error mark appears only for a real error signal, and Herdr has
+none today. Click a cat to jump to its terminal.
+
+A crowded space switches to smaller cat slots (the status, and in the
+smallest slots the name, move to the tooltip). If they still don't fit, that plot widens, and many spaces wrap to
+a second row. At the default panel size, up to 40 agents fit in the garden,
+even when they are all in one space. Only a too-narrow window, more than 40
+agents, or a layout that can't fit falls back to a simple clickable list.
+Wandering cats stay on the ground strip and never cover agent cats.
+**움직임 켬/끔** turns the motion off. Screenshots come from a real Herdr
+window (Xvfb, demo agents). All art is drawn for this repo; see
+`mods/board/ASSETS.md` and `mods/board/NOTES-garden.md`.
+
+The rightmost plot in the main shot above is a crowded space (monorepo, 10 terminals) drawn with mini cat slots; the same capture is saved as `docs/screenshots/cat-garden-crowded.png`.
+
+![The empty garden with no spaces: pixel sky, sun, clouds, fence and a ground strip of props, with a note that there are no spaces yet](docs/screenshots/cat-garden-empty.png)
+
+![The kanban view after clicking the kanban toggle: agent cards in Needs you, Working, Done and Idle columns](docs/screenshots/cat-garden-kanban.png)
+
 ### Picker
 
 ![The picker overlay listing spaces, tabs (with agent status), and recent Claude/Codex sessions](docs/screenshots/picker.png)

@@ -184,6 +184,7 @@ test("board: 카드 500개 열은 보이는 카드만, 적으면 전부", async 
   const mk = (n, status) => Array.from({ length: n }, (_, i) => ({ address: `${status}-${i}`, status, tab: "t1", space: "s1", program: { name: "claude" }, tab_name: "", space_name: "s" }));
   globalThis.__herdr.agents = [...mk(500, "working"), ...mk(3, "done")];
   globalThis.__herdr.props = {};
+  globalThis.__herdr.shared.set("board.cards.view", "kanban"); // 기본 보기는 고양이 정원
   const view = new Board(), cx = makeCx();
   view.init({}, cx);
   const tree = view.render(cx);
