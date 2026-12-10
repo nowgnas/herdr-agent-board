@@ -15,6 +15,8 @@ A custom **"board"** layout and companion mods for [Herdr](https://herdr.dev) �
 
 ## Features
 
+> **Highlight — 워크트리 만들고 바로 IDE로 열기 (Create a worktree, then open it in your IDE)**: creating a new git worktree (`board-worktree`, from **세션 추가** or the context menu) opens a new space on that worktree's folder. With that space active, the header's **IDE로 열기 (Open in IDE)** button opens a popup where you pick IntelliJ IDEA, Rider, Cursor, or VS Code, and it opens the space's current working folder (its first live terminal's folder, else the folder the space was made in). Remote spaces are not supported.
+
 **Agent area**
 - **Cat garden (`고양이 정원`)** — default view of the agent area: a pixel-art garden with one plot per Herdr space and one cat per terminal whose pose reflects its reported status (`idle`, `working`, `done`, `blocked`). Click a cat to focus its terminal, or toggle to **칸반**.
 - **Kanban (`칸반`)** — every agent grouped into `Needs you` / `Working` / `Done` / `Idle` columns with a filter bar (free-text search, status toggles, and worktree-branch toggles).

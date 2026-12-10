@@ -2,6 +2,8 @@
 
 A dark workspace layout ("Board") for Herdr that pairs a pixel-art **Cat garden** (or toggleable 4-column **Kanban**) of every agent terminal across your spaces with a live workspace split (path tabs, active terminal panes, and a toggleable diff/Markdown/code preview), a left sidebar of spaces and monthly Claude/Codex skill & cost stats, and a collapsible right-hand Files column of uncommitted changes, lazy file tree, recent commits, and today's markdown todo list with a growing pixel pet.
 
+- **Highlight — 워크트리 만들고 바로 IDE로 열기**: `board-worktree` creates a git worktree and opens a new space on its folder (`space.new`); in the active space, the header's `"IDE로 열기"` / `"Open in IDE"` button opens `board-ide-menu` (IntelliJ IDEA, Rider, Cursor, VS Code) for the space's current working folder (first live terminal `cwd`, else `space.folder`). Remote spaces (`space.machine`) are refused.
+
 ![Board](preview.png)
 
 ## What you see
