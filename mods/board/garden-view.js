@@ -139,7 +139,8 @@ export class GardenView {
     for (const cat of g.cats.values()) counts.set(cat.zone, (counts.get(cat.zone) ?? 0) + 1);
     ZONES.forEach((zone, i) => {
       const r = rects[zone.key], n = counts.get(zone.key) ?? 0, color = zoneColor(zone.key);
-      out.push(div().id(`garden-zone-${zone.key}`).absolute().left(r.x).top(r.y).w(r.w).h(r.h).rounded(6)
+      // 붐비는 구역을 넓힐 때 구역도 고양이와 같은 네이티브 트랜지션으로 늘어납니다.
+      out.push(this.glide(div().id(`garden-zone-${zone.key}`).absolute().left(r.x).top(r.y).w(r.w).h(r.h), glide, true).rounded(6)
         .bg(t.surface).border(1).border_color(zone.key === "error" && n ? color : t.border)
         .child(h_flex().h(HEADER).px(6).gap(4).items_center()
           .child(div().size(6).rounded(6).bg(color).flex_none())
@@ -150,7 +151,8 @@ export class GardenView {
         .when(zone.key === "unassigned" && list.length === 0, el => el.child(div().px(8).text_size(10).text_color(t.muted)
           .child(tr("에이전트가 없어요 — 정원 고양이들만 쉬는 중", "No agents yet — only the garden cats are lounging")))));
       if (r.w >= CELL * 2.5 && r.h >= HEADER + CELL + 4)
-        out.push(sprite(DECOR_ROW, i % 4).absolute().left(r.x + r.w - CELL - 3).top(r.y + r.h - CELL - 2).opacity(0.85));
+        out.push(this.glide(div().id(`garden-decor-${zone.key}`).absolute().left(r.x + r.w - CELL - 3).top(r.y + r.h - CELL - 2), glide)
+          .opacity(0.85).child(sprite(DECOR_ROW, i % 4)));
     });
     // 배경 고양이(장식): 클릭할 수 없고 에이전트 고양이 아래에 그립니다.
     for (const w of wanderPaths(rects, [...g.cats.values()].filter(c => c.zone === "unassigned"))) {
@@ -163,17 +165,22 @@ export class GardenView {
     const cats = [...g.cats.values()];
     for (const cat of cats) out.push(this.agentCat(cat, byId.get(cat.id), tabLabel, { now, animate, glide }));
     // 말풍선은 다른 고양이에 가리지 않게 맨 위 층에 — 고양이와 같은 트랜지션으로 따라갑니다.
-    for (const cat of cats) if (needsApproval(cat.entry))
-      out.push(this.glide(div().id(`garden-bubble-${cat.id}`).absolute().left(cat.x + CAT_W / 2 - 4).top(cat.y - 12), glide)
-        .child(this.bubble(animate)));
+    // 작은 칸(붐비는 구역)에서는 말풍선 대신 고양이 오른쪽 위의 '!' 표시 — 이웃 고양이를 가리지 않게.
+    for (const cat of cats) if (needsApproval(cat.entry)) {
+      const small = cat.tier !== "full";
+      out.push(this.glide(div().id(`garden-bubble-${cat.id}`).absolute()
+        .left(small ? cat.x + cat.w - 11 : cat.x + CAT_W / 2 - 4).top(small ? cat.y - 2 : cat.y - 12), glide)
+        .child(small ? this.badge(animate) : this.bubble(animate)));
+    }
     return out;
   }
 
   // 새 left/top을 GPUI가 네이티브로 이어 줍니다. 걷는 도중 목표가 또 바뀌면 지금 위치에서 새 목표로.
-  glide(el, on) {
+  glide(el, on, width = false) {
     if (!on) return el;
     const policy = { duration: WALK_MS, easing: "ease-in-out" };
-    return el.transition("left", policy).transition("top", policy);
+    el = el.transition("left", policy).transition("top", policy);
+    return width ? el.transition("width", policy) : el;
   }
   // 걷는 동안 스프라이트를 위아래로 2px 통통(네이티브 loop)
   bob(el) { return el.loop("top", { from: 0, to: -2, period: 260 }); }
@@ -182,6 +189,14 @@ export class GardenView {
     const t = theme();
     const el = div().px(4).py(1).rounded(4).bg(t.surface).border(1).border_color(t.blocked)
       .text_size(8.5).font_semibold().text_color(t.blocked).child(tr("! 승인 대기", "! Needs approval"));
+    return animate ? el.loop("opacity", { from: 0.55, to: 1, period: 1400 }) : el;
+  }
+
+  // 작은 칸용 승인 대기 표시(이름·상태 전체는 고양이 툴팁)
+  badge(animate) {
+    const t = theme();
+    const el = div().size(11).rounded(6).bg(t.blocked).flex().items_center().justify_center()
+      .text_size(8).font_semibold().text_color(t.canvas).child("!");
     return animate ? el.loop("opacity", { from: 0.55, to: 1, period: 1400 }) : el;
   }
 
@@ -197,19 +212,27 @@ export class GardenView {
     return track;
   }
 
+  // 칸 크기(cat.tier)에 따라: full은 이름표·상태·막대, compact는 짧은 이름표·막대, mini는 막대만.
+  // 어느 크기든 툴팁에 이름·상태·스페이스·주소가 다 있고 칸 전체를 누를 수 있습니다.
   agentCat(cat, agent, tabLabel, { now, animate, glide }) {
     const t = theme(), entry = cat.entry, name = agent ? tabLabel(agent.tab) : cat.id;
     const [ko, en] = statusText(entry);
     const walking = animate && isWalking(cat, now);
     const body = sprite(cat.row, frameOf(cat, now));
-    return this.glide(v_flex().id(`garden-cat-${cat.id}`).absolute().left(cat.x).top(cat.y).w(CAT_W).h(CAT_H)
-      .items_center().gap(1).cursor_pointer().rounded(5).hover(s => s.bg(t.hover)), glide)
+    const w = cat.w ?? CAT_W, h = cat.h ?? CAT_H, tier = cat.tier ?? "full";
+    const el = this.glide(v_flex().id(`garden-cat-${cat.id}`).absolute().left(cat.x).top(cat.y).w(w).h(h)
+      .items_center().gap(tier === "mini" ? 0 : 1).cursor_pointer().rounded(5).hover(s => s.bg(t.hover)), glide)
       .tooltip(`${name}\n${tr(ko, en)} · ${agent?.space_name ?? ""} · ${cat.id}`)
       .on_click(() => run("agent.focus", { terminal: cat.id }))
-      .child(walking ? this.bob(body) : body)
-      .child(div().max_w(CAT_W).px(4).rounded(3).bg(t.raised).text_size(9).font_semibold().text_color(t.foreground).truncate().child(name))
-      .child(div().max_w(CAT_W).text_size(8).text_color(t.muted).truncate().child(tr(ko, en)))
+      .child(walking ? this.bob(body) : body);
+    if (tier === "full") return el
+      .child(div().max_w(w).px(4).rounded(3).bg(t.raised).text_size(9).font_semibold().text_color(t.foreground).truncate().child(name))
+      .child(div().max_w(w).text_size(8).text_color(t.muted).truncate().child(tr(ko, en)))
       .child(this.progressBar(entry, animate));
+    if (tier === "compact") return el
+      .child(div().max_w(w).px(2).rounded(3).bg(t.raised).text_size(8).font_semibold().text_color(t.foreground).truncate().child(name))
+      .child(this.progressBar(entry, animate, w - 10));
+    return el.child(this.progressBar(entry, animate, w - 8));
   }
 
   fallbackNote(reason) {

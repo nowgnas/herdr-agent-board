@@ -22,12 +22,19 @@ redraw timers are explicitly discouraged ("Animate natively, never with a timer"
 
 Options/fallbacks: `움직임 켬/끔` (shared `board.garden.motion`) removes every
 `transition`/`loop` and timer. Cats are never stacked or clipped: each zone is a
-grid of whole 72×66 cat slots (`zoneGrid`, below the header + bubble lane, 4px
-side / 2px bottom inset). `fallbackReason()` switches to the static list
-(first 100 rows, one clickable row per agent, no timers) when any zone can't
-hold even one whole cat (`narrow` — computed from the real zone rects, e.g.
-width < 522 or field height < 231), when >40 agents (`many`), or when some zone
-has more cats than slots (`crowded`, e.g. 10 idle agents at 700×300). The list
+grid of whole cat slots (`zoneGrid`, below the header + bubble lane, 4px
+side / 2px bottom inset). A crowded zone uses smaller slots — `full` 72×66
+(name tag, status, bar) → `compact` 48×50 (short name, bar) → `mini` 36×35
+(sprite + bar; the `!` badge replaces the approval bubble) — name/status are
+always in the cat's tooltip and the whole slot stays clickable. If even mini
+slots don't fit, `zoneRects(w, h, counts)` widens the crowded zone(s) of that
+row (empty zones keep ≥80px) and zones glide with `.transition("left"/"top"/"width")`;
+when everything fits, zones keep equal widths and never move. At the default
+board-cards size (field ≈258px tall, 1000–1200px wide) up to 40 agents fit,
+even all in one zone. `fallbackReason()` switches to the static list (first
+100 rows, one clickable row per agent, no timers) only when a zone can't hold
+one full-size cat (`narrow`, e.g. width < 522), when >40 agents (`many`), or
+when no widening fits (`crowded`, e.g. >18 idle agents at 700×258). The list
 header says which.
 
 ## Data rules
