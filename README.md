@@ -92,7 +92,7 @@ changes.
 
 ### Cat garden (고양이 정원)
 
-![The cat garden: zones 대기/설계/구현/리뷰/테스트/완료, a 단계 미지정 lawn with working cats and two '! 승인 대기' bubbles, and an empty 에러/막힘 corner](docs/screenshots/cat-garden.png)
+![The cat garden with 10 demo agents at the default panel size: three sleeping cats in 대기 on smaller name-tag slots, two in 완료, five on the 단계 미지정 lawn with two '! 승인 대기' bubbles, and an empty 에러/막힘 corner](docs/screenshots/cat-garden.png)
 
 The agent area opens as a pixel-art garden; the **고양이 정원 / 칸반** toggle
 switches back to the kanban. Each agent is a cat with a name tag and a
@@ -101,7 +101,10 @@ with a native GPUI `transition()`. Herdr has no per-frame redraw timer, and
 it pauses while the window is hidden. There is no phase information yet, so
 working cats wait on the 단계 미지정 lawn ('작업 중 · 단계 미지정'). Cats
 needing approval get a '! 승인 대기' bubble, and 에러/막힘 only takes real
-error signals. Click a cat to jump to its terminal. **움직임 켬/끔** turns
+error signals. Click a cat to jump to its terminal. A crowded zone switches
+to smaller cat slots (name and status move to the tooltip). If they still
+don't fit, that zone widens. At the default panel size, up to 40 agents fit
+in the garden, even when they are all in one zone. **움직임 켬/끔** turns
 the motion off. Captured from a real Herdr window (Xvfb, demo agents). See
 `mods/board/NOTES-garden.md`.
 
