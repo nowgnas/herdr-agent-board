@@ -8,7 +8,7 @@ register("./harness/loader.mjs", import.meta.url);
 const { byIdPrefix, findAll, motionsOf } = await import("./harness/gpui.mjs");
 const { default: Board } = await import("../mods/board/main.js");
 const { VISIBILITY_POLL_MS } = await import("../mods/board/garden-view.js");
-const { CAT_W, WALK_MS, SETTLE_SLACK_MS } = await import("../mods/board/garden.js");
+const { CAT_W, CAT_H, WALK_MS, SETTLE_SLACK_MS } = await import("../mods/board/garden.js");
 const { FRAME, CELL } = await import("../mods/board/cat-sprites.js");
 
 // 가짜 시계와 타이머: tick(ms)로 시간을 흘리면 등록된 every/after 타이머가 그만큼 불립니다.
@@ -51,7 +51,7 @@ function env(agents = []) {
 beforeEach(() => env());
 
 // 마운트: init → 첫 render → 크기 알림 → 다시 render
-function mount(size = { width: 1000, height: 260 }) {
+function mount(size = { width: 1000, height: 340 }) {
   const view = new Board(), cx = makeCx();
   view.init({}, cx);
   let tree = view.render(cx);
@@ -61,7 +61,7 @@ function mount(size = { width: 1000, height: 260 }) {
 const cat = (tree, id) => byIdPrefix(tree, `garden-cat-${id}`)[0];
 const pos = node => ({ x: node.props.left, y: node.props.top });
 const zoneRect = (tree, key) => { const z = byIdPrefix(tree, `garden-zone-${key}`)[0].props; return { x: z.left, y: z.top, w: z.w, h: z.h }; };
-const inZone = (tree, id, key) => { const p = pos(cat(tree, id)), r = zoneRect(tree, key); return p.x >= r.x && p.y >= r.y && p.x + CAT_W <= r.x + r.w + 0.5 && p.y <= r.y + r.h; };
+const inZone = (tree, id, key) => { const p = pos(cat(tree, id)), r = zoneRect(tree, key); return p.x >= r.x && p.y >= r.y && p.x + CAT_W <= r.x + r.w + 0.5 && p.y + CAT_H <= r.y + r.h + 0.5; };
 // 고양이 요소에 붙은 네이티브 트랜지션, 걷는 중 통통 loop, 지금 그린 스프라이트 열
 const transitions = node => motionsOf(node).filter(m => m[0] === "transition").map(m => [m[1], m[2].duration]);
 const bobbing = node => motionsOf(node.kids[0]).some(m => m[0] === "loop" && m[1] === "top");
@@ -231,6 +231,37 @@ test("좁은 창: 간단한 목록, 클릭하면 터미널로, 타이머 없음"
   byIdPrefix(tree, "garden-row-t4")[0].handlers.on_click({}, m.cx);
   assert.deepEqual(globalThis.__herdr.runs.at(-1), ["agent.focus", { terminal: "t4" }]);
   assert.ok(texts(tree).some(s => s.includes("! 승인 대기")));
+});
+
+test("같은 상태 10마리(520×300): 겹친 고양이 대신 한 마리씩 누를 수 있는 목록", () => {
+  env(mkAgents(Array(10).fill("idle")));
+  const m = mount({ width: 520, height: 300 }), tree = m.render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, 0, "겹쳐 세우지 않음");
+  assert.equal(byIdPrefix(tree, "garden-row-").length, 10);
+  assert.ok(texts(tree).some(s => s.includes("자리가 모자라")));
+  byIdPrefix(tree, "garden-row-t7")[0].handlers.on_click({}, m.cx);
+  assert.deepEqual(globalThis.__herdr.runs.at(-1), ["agent.focus", { terminal: "t7" }]);
+  assert.equal(m.cx.live().length, 0);
+});
+
+test("낮은 창(700×170): 고양이가 잘리지 않게 목록으로", () => {
+  env(mkAgents(["working", "blocked"]));
+  const tree = mount({ width: 700, height: 170 }).render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, 0);
+  assert.equal(byIdPrefix(tree, "garden-row-").length, 2);
+});
+
+test("정원으로 그린 고양이는 서로 겹치지 않고 통째로 자기 구역 안", () => {
+  env(mkAgents([...statuses, "idle"]));
+  const tree = mount({ width: 1200, height: 420 }).render();
+  const nodes = byIdPrefix(tree, "garden-cat-");
+  assert.equal(nodes.length, 11);
+  const ps = nodes.map(pos);
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++)
+    assert.ok(ps[i].x + CAT_W <= ps[j].x || ps[j].x + CAT_W <= ps[i].x || ps[i].y + CAT_H <= ps[j].y || ps[j].y + CAT_H <= ps[i].y,
+      `${nodes[i].props.id}와 ${nodes[j].props.id}가 겹침`);
+  const want = { idle: "idle", working: "unassigned", blocked: "unassigned", done: "done" };
+  [...statuses, "idle"].forEach((s, i) => assert.ok(inZone(tree, `t${i + 1}`, want[s]), `t${i + 1}`));
 });
 
 test("에이전트가 아주 많으면(500) 정원 대신 앞 100줄 목록, 타이머 없음", () => {
