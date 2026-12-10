@@ -125,6 +125,12 @@ Wandering cats stay on the ground strip and never cover agent cats.
 window (Xvfb, demo agents). All art is drawn for this repo; see
 `mods/board/ASSETS.md` and `mods/board/NOTES-garden.md`.
 
+The rightmost plot in the main shot above is a crowded space (monorepo, 10 terminals) drawn with mini cat slots; the same capture is saved as `docs/screenshots/cat-garden-crowded.png`.
+
+![The empty garden with no spaces: pixel sky, sun, clouds, fence and a ground strip of props, with a note that there are no spaces yet](docs/screenshots/cat-garden-empty.png)
+
+![The kanban view after clicking the kanban toggle: agent cards in Needs you, Working, Done and Idle columns](docs/screenshots/cat-garden-kanban.png)
+
 ### Picker
 
 ![The picker overlay listing spaces, tabs (with agent status), and recent Claude/Codex sessions](docs/screenshots/picker.png)
