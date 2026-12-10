@@ -64,3 +64,8 @@ mods/board*/gpui-kit.d.ts
 # Python 바이트코드(테스트·실행 시 생성)
 __pycache__/
 *.pyc
+
+# Herdr 갤러리(herdr.dev/layouts)용 파일: 레시피, 미리보기 이미지, 키 바인딩 조각
+!RECIPE.md
+!preview.png
+!keys.json
