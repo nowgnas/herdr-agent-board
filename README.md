@@ -90,6 +90,21 @@ a flat view of every uncommitted path; the file tree underneath is lazy
 and marks `M`/`A`/`D`/`U` on files and on collapsed folders that contain
 changes.
 
+### Cat garden (고양이 정원)
+
+![The cat garden: zones 대기/설계/구현/리뷰/테스트/완료, a 단계 미지정 lawn with working cats and two '! 승인 대기' bubbles, and an empty 에러/막힘 corner](docs/screenshots/cat-garden.png)
+
+The agent area opens as a pixel-art garden; the **고양이 정원 / 칸반** toggle
+switches back to the kanban. Each agent is a cat with a name tag and a
+progress bar. When its status changes, the cat walks to the matching zone
+with a native GPUI `transition()`. Herdr has no per-frame redraw timer, and
+it pauses while the window is hidden. There is no phase information yet, so
+working cats wait on the 단계 미지정 lawn ('작업 중 · 단계 미지정'). Cats
+needing approval get a '! 승인 대기' bubble, and 에러/막힘 only takes real
+error signals. Click a cat to jump to its terminal. **움직임 켬/끔** turns
+the motion off. Captured from a real Herdr window (Xvfb, demo agents). See
+`mods/board/NOTES-garden.md`.
+
 ### Picker
 
 ![The picker overlay listing spaces, tabs (with agent status), and recent Claude/Codex sessions](docs/screenshots/picker.png)
