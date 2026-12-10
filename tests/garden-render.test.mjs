@@ -238,10 +238,17 @@ test("같은 상태 10마리(520×300): 겹친 고양이 대신 한 마리씩 �
   const m = mount({ width: 520, height: 300 }), tree = m.render();
   assert.equal(byIdPrefix(tree, "garden-cat-").length, 0, "겹쳐 세우지 않음");
   assert.equal(byIdPrefix(tree, "garden-row-").length, 10);
-  assert.ok(texts(tree).some(s => s.includes("자리가 모자라")));
   byIdPrefix(tree, "garden-row-t7")[0].handlers.on_click({}, m.cx);
   assert.deepEqual(globalThis.__herdr.runs.at(-1), ["agent.focus", { terminal: "t7" }]);
   assert.equal(m.cx.live().length, 0);
+});
+
+test("구역 자리가 모자라면(700×300, 대기 10마리) 그 이유를 알려 주는 목록", () => {
+  env(mkAgents(Array(10).fill("idle")));
+  const tree = mount({ width: 700, height: 300 }).render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, 0);
+  assert.equal(byIdPrefix(tree, "garden-row-").length, 10);
+  assert.ok(texts(tree).some(s => s.includes("자리가 모자라")));
 });
 
 test("낮은 창(700×170): 고양이가 잘리지 않게 목록으로", () => {

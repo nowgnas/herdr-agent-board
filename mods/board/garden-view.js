@@ -23,7 +23,7 @@ import { theme, window, checking, shared, setShared, run, settings } from "herdr
 import { tr } from "./_common/i18n.js";
 import {
   ZONES, createStore, applyAgents, createGarden, syncGarden, resizeGarden, settleGarden, settleDelay, wanderPaths,
-  frameOf, isWalking, progressOf, statusText, needsApproval, zoneFor, isNarrow,
+  frameOf, isWalking, progressOf, statusText, needsApproval, zoneFor, fallbackReason,
   CAT_W, CAT_H, HEADER, GARDEN_MAX_CATS, COMPACT_MAX_ROWS, WALK_MS, SETTLE_SLACK_MS,
 } from "./garden.js";
 import { CELL, SHEET_PATH, SHEET_COLS, SHEET_ROWS, DECOR_ROW, FRAME } from "./cat-sprites.js";
@@ -71,8 +71,9 @@ export class GardenView {
     this.settle?.cancel(); this.settle = null;
     this.watch?.cancel(); this.watch = null;
   }
-  // 좁은 창이거나 에이전트가 너무 많으면 간단한 목록
-  simple() { return isNarrow(this.size) || this.store.order.length > GARDEN_MAX_CATS; }
+  // 정원 대신 간단한 목록을 보여 줄 이유(좁은 창·에이전트 너무 많음·구역 자리 모자람) 또는 null.
+  // 고양이를 겹쳐 세우거나 잘라 그리지 않습니다 — 한 마리씩 누를 수 있어야 하므로.
+  simple() { return fallbackReason(this.size, this.store); }
 
   // 타이머는 둘뿐이고 둘 다 프레임 애니메이션이 아닙니다.
   schedule(cx, now, animate) {
@@ -211,15 +212,19 @@ export class GardenView {
       .child(this.progressBar(entry, animate));
   }
 
-  // 좁은 창 대체 화면: 움직임 없이 한 줄에 한 마리
+  fallbackNote(reason) {
+    if (reason === "many") return tr(`에이전트가 ${GARDEN_MAX_CATS}마리보다 많아 간단히 보여 줍니다`, `More than ${GARDEN_MAX_CATS} agents: simple list`);
+    if (reason === "crowded") return tr("한 구역에 고양이 자리가 모자라 목록으로 보여 줍니다 — 창을 키우면 정원으로", "Not enough room in a zone: simple list — enlarge to see the garden");
+    return tr("창이 좁아 간단히 보여 줍니다", "Narrow window: simple list");
+  }
+
+  // 대체 화면(좁은 창·너무 많음·구역 자리 모자람): 움직임 없이 한 줄에 한 마리
   compact(list, tabLabel) {
     const t = theme();
     if (!list.length) return div().p(12).text_size(10.5).text_color(t.muted)
       .child(tr("에이전트가 없어요", "No agents yet"));
     return v_flex().id("garden-compact").absolute().inset_0().overflow_y_scrollbar().px(10).py(6).gap(4)
-      .child(div().text_size(8.5).text_color(t.muted).child(list.length > GARDEN_MAX_CATS
-        ? tr(`에이전트가 ${GARDEN_MAX_CATS}마리보다 많아 간단히 보여 줍니다`, `More than ${GARDEN_MAX_CATS} agents: simple list`)
-        : tr("창이 좁아 간단히 보여 줍니다", "Narrow window: simple list")))
+      .child(div().text_size(8.5).text_color(t.muted).child(this.fallbackNote(this.simple())))
       .children(list.slice(0, COMPACT_MAX_ROWS).map(a => {
         const cat = this.g.cats.get(a.address), entry = cat?.entry ?? { id: a.address, status: a.status, phase: null };
         const zone = ZONES.find(z => z.key === zoneFor(entry)), [ko, en] = statusText(entry);

@@ -21,8 +21,14 @@ redraw timers are explicitly discouraged ("Animate natively, never with a timer"
 | Window hidden | `window()?.visible` (X11: false when unmapped; Wayland mostly stays true, see `herdr.d.ts`) | While motion is on, a 1 s data timer reads `visible`. When it turns false: one redraw without any `loop`/`transition`, then the timer stops. `render` restarts it when visible again. Native motion also stops by itself when not drawn. `null` under `herdr-app check` → treated as visible, and no timers under `checking()`. |
 
 Options/fallbacks: `움직임 켬/끔` (shared `board.garden.motion`) removes every
-`transition`/`loop` and timer. Narrow field (<520×170) or >40 agents → static
-list (first 100 rows), no timers.
+`transition`/`loop` and timer. Cats are never stacked or clipped: each zone is a
+grid of whole 72×66 cat slots (`zoneGrid`, below the header + bubble lane, 4px
+side / 2px bottom inset). `fallbackReason()` switches to the static list
+(first 100 rows, one clickable row per agent, no timers) when any zone can't
+hold even one whole cat (`narrow` — computed from the real zone rects, e.g.
+width < 522 or field height < 231), when >40 agents (`many`), or when some zone
+has more cats than slots (`crowded`, e.g. 10 idle agents at 700×300). The list
+header says which.
 
 ## Data rules
 

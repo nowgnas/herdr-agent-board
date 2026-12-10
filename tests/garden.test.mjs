@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import {
   toEntry, zoneFor, createStore, applyAgents, createGarden, syncGarden, resizeGarden, settleDelay, settleGarden,
   zoneRects, slotPoint, zoneGrid, fallbackReason, frameOf, isWalking, wanderPaths, progressOf, statusText, needsApproval, isNarrow,
-  PHASES, ZONES, TOP_ZONES, WALK_MS, CAT_W, CAT_H, WANDERERS, GARDEN_MAX_CATS,
+  PHASES, ZONES, TOP_ZONES, WALK_MS, CAT_W, CAT_H, WANDERERS, GARDEN_MAX_CATS, SLOT_BOTTOM, SLOT_INSET,
 } from "../mods/board/garden.js";
 import { buildSheetSvg, ALL_ART, SPRITE, FRAME, CELL } from "../mods/board/cat-sprites.js";
 import { SHEET_FILE } from "../scripts/build-cat-sheet.mjs";
@@ -14,10 +14,10 @@ import { SHEET_FILE } from "../scripts/build-cat-sheet.mjs";
 const agent = (address, status, extra = {}) => ({ address, status, ...extra });
 const W = 1000, H = 340;
 // 정원 하나 + 저장소, 지정한 상태 목록으로 동기화
-function setup(list) {
+function setup(list, w = W, h = H) {
   const store = createStore(), g = createGarden();
   applyAgents(store, list);
-  resizeGarden(g, W, H, store);
+  resizeGarden(g, w, h, store);
   syncGarden(g, store, { animate: false });
   return { store, g };
 }
@@ -122,9 +122,10 @@ test("slotPoint: 수용량(zoneGrid) 안의 자리는 서로 겹치지 않고 �
 
 test("같은 상태 10마리(520×300): 겹쳐 세우지 않고 목록으로 — 넉넉한 창에서는 각자 다른 자리", () => {
   const idle10 = Array.from({ length: 10 }, (_, i) => agent(`t${i}`, "idle"));
-  assert.equal(assertGardenOk(520, 300, idle10), "crowded");
+  assert.notEqual(assertGardenOk(520, 300, idle10), null, "520×300에서는 정원 대신 목록");
+  assert.equal(assertGardenOk(700, 300, idle10), "crowded", "구역 수용량 초과");
   assert.equal(assertGardenOk(1400, 900, idle10), null, "큰 창에서는 정원");
-  const s = setup(idle10);
+  const s = setup(idle10, 1400, 900);
   assert.equal(new Set([...s.g.cats.values()].map(c => `${c.x},${c.y}`)).size, 10, "목표 좌표도 모두 다름");
 });
 
@@ -144,7 +145,10 @@ test("정원을 보여 주는 모든 크기·분포에서 고양이 전체가 �
 });
 
 test("대체 화면 경계: 고양이 하나가 통째로 들어가지 않는 구역이 있으면 좁은 창", () => {
-  const oneFits = (w, h) => Object.values(zoneRects(w, h)).every(r => inRect(slotPoint(r, 0, 1), r));
+  // 고양이 하나가 구역 테두리 여백(양옆 SLOT_INSET, 아래 SLOT_BOTTOM)을 남기고 통째로 들어가는지
+  // (좌표 반올림으로 생기는 0.5px는 허용)
+  const inner = r => ({ x: r.x + SLOT_INSET - 0.5, y: r.y, w: r.w - 2 * SLOT_INSET + 0.5, h: r.h - SLOT_BOTTOM });
+  const oneFits = (w, h) => Object.values(zoneRects(w, h)).every(r => inRect(slotPoint(r, 0, 1), inner(r)));
   // 리뷰 사례: 700×170은 단계 미지정 고양이 하단이 잘리던 크기
   assert.ok(isNarrow({ width: 700, height: 170 }));
   for (let h = 100; h <= 400; h++) assert.equal(isNarrow({ width: 1000, height: h }), !oneFits(1000, h), `1000×${h}`);
@@ -244,7 +248,7 @@ test("배경 고양이 길: 잔디밭 바닥에서 에이전트 고양이·장�
     assert.ok(w.y >= lawn.y && w.y + CELL <= lawn.y + lawn.h);
     assert.ok(w.period >= 4000);
   }
-  const s = setup(["working", "blocked", "working"].map((st, i) => agent(`t${i}`, st)));
+  const s = setup(["working", "blocked", "working"].map((st, i) => agent(`t${i}`, st)), 1000, 300);
   const cats = [...s.g.cats.values()].filter(c => c.zone === "unassigned");
   const busy = wanderPaths(s.g.rects, cats);
   assert.ok(busy.length >= 1 && busy.length <= WANDERERS);

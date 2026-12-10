@@ -84,8 +84,6 @@ export function statusText(entry) {
 
 export const PAD = 6, GAP = 6, HEADER = 18;
 export const CAT_W = 72, CAT_H = 66;   // 고양이 한 칸: 스프라이트(32) + 이름표 + 상태 + 진행 막대
-export const NARROW_W = 520, NARROW_H = 170;
-export const isNarrow = size => !size || size.width < NARROW_W || size.height < NARROW_H;
 // 이보다 많으면 정원 대신 간단한 목록(움직임 없음, 앞쪽 COMPACT_MAX_ROWS줄만)으로 보여 줍니다.
 export const GARDEN_MAX_CATS = 40, COMPACT_MAX_ROWS = 100;
 
@@ -102,22 +100,42 @@ export function zoneRects(width, height) {
   return rects;
 }
 
-// 구역 안 i번째(전체 n마리) 고양이 칸의 왼쪽 위. 다 들어가는 줄 수까지만 쓰고, 그래도 모자라면
-// 줄을 더 쌓지 않고 옆으로 겹쳐 세웁니다(이름표가 아래 고양이를 덮지 않게). 항상 구역 안에 둡니다.
-export const BUBBLE_LANE = 8; // 구역 이름 줄과 고양이 사이: '! 승인 대기' 말풍선 자리
+// 구역 안 고양이 칸 격자. 고양이 한 칸(CAT_W×CAT_H: 스프라이트·이름표·상태·진행 막대)이 통째로 들어가는
+// 줄·칸만 셉니다. 위는 구역 이름 줄 + '! 승인 대기' 말풍선 자리, 양옆 4px, 아래 2px를 비웁니다.
+export const BUBBLE_LANE = 8, SLOT_INSET = 4, SLOT_BOTTOM = 2;
+export function zoneGrid(rect) {
+  const aw = rect.w - 2 * SLOT_INSET, ah = rect.h - HEADER - BUBBLE_LANE - SLOT_BOTTOM;
+  const cols = Math.max(0, Math.floor(aw / CAT_W)), rows = Math.max(0, Math.floor(ah / CAT_H));
+  return { aw, ah, cols, rows, capacity: cols * rows };
+}
+
+// 구역 안 i번째(전체 n마리) 고양이 칸의 왼쪽 위. 칸끼리 겹치지 않는 격자이고, 한 줄에 다 들어가면
+// 가운데 정렬합니다. 수용량(zoneGrid().capacity)을 넘는 n은 정원으로 그리지 않으므로(fallbackReason)
+// 그때의 좌표는 마지막 칸에 붙여 둘 뿐입니다.
 export function slotPoint(rect, i, n) {
-  const x0 = rect.x + 4, y0 = rect.y + HEADER + BUBBLE_LANE;
-  const aw = Math.max(CAT_W, rect.w - 8), ah = Math.max(CAT_H, rect.h - HEADER - BUBBLE_LANE - 2);
-  const maxRows = Math.max(1, Math.floor(ah / CAT_H));
-  let cols = Math.max(1, Math.floor(aw / CAT_W)), rows = Math.max(1, Math.ceil(n / cols));
-  if (rows > maxRows) { rows = maxRows; cols = Math.ceil(n / rows); }
-  const fits = cols * CAT_W <= aw;
-  const stepX = fits ? CAT_W : (aw - CAT_W) / Math.max(1, cols - 1);
-  const used = Math.min(n, cols);
-  const offX = fits ? (aw - used * CAT_W) / 2 : 0;
-  const stepY = rows === 1 ? 0 : Math.min(CAT_H, (ah - CAT_H) / (rows - 1));
-  const col = i % cols, row = Math.floor(i / cols);
-  return { x: Math.round(x0 + offX + col * stepX), y: Math.round(y0 + row * stepY) };
+  const { aw, cols: c, rows: r } = zoneGrid(rect), cols = Math.max(1, c), rows = Math.max(1, r);
+  const used = Math.min(n, cols), offX = Math.max(0, (aw - used * CAT_W) / 2);
+  const col = Math.min(i, cols * rows - 1) % cols, row = Math.min(Math.floor(i / cols), rows - 1);
+  return { x: Math.round(rect.x + SLOT_INSET + offX + col * CAT_W), y: Math.round(rect.y + HEADER + BUBBLE_LANE + row * CAT_H) };
+}
+
+// 좁은 창: 고양이 한 마리도 통째로 들어가지 않는 구역이 하나라도 있으면(실제 구역 크기로 계산).
+export const isNarrow = size => !size || Object.values(zoneRects(size.width, size.height)).some(r => zoneGrid(r).capacity < 1);
+
+// 정원 대신 목록으로 보여 줄 이유: "narrow"(구역이 고양이보다 작음), "many"(GARDEN_MAX_CATS 초과),
+// "crowded"(어떤 구역에 고양이가 수용량보다 많아 겹치게 됨), 정원을 그려도 되면 null.
+export function fallbackReason(size, store) {
+  if (isNarrow(size)) return "narrow";
+  if (store.order.length > GARDEN_MAX_CATS) return "many";
+  const rects = zoneRects(size.width, size.height), counts = new Map();
+  for (const id of store.order) {
+    const entry = store.entries.get(id);
+    if (!entry) continue;
+    const zone = zoneFor(entry);
+    counts.set(zone, (counts.get(zone) ?? 0) + 1);
+  }
+  for (const [zone, n] of counts) if (n > zoneGrid(rects[zone]).capacity) return "crowded";
+  return null;
 }
 
 // ---- 정원(고양이들) ----
