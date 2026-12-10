@@ -1,28 +1,27 @@
 // 고양이 정원 순수 로직(mods/board/garden.js, cat-sprites.js): 상태 저장소, 상태→구역 매핑,
-// 이동 트윈, 배경 고양이 산책, 스프라이트시트가 생성기와 같은지.
+// 목표 좌표·걷는 시간(네이티브 트랜지션이 따라갈 값), 배경 고양이 왕복 길, 스프라이트시트가 생성기와 같은지.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  toEntry, zoneFor, createStore, applyAgents, createGarden, syncGarden, resizeGarden, stepGarden,
-  zoneRects, slotPoint, frameOf, progressOf, statusText, needsApproval, seededRng, isNarrow,
-  PHASES, ZONES, TOP_ZONES, WALK_MAX_MS, CAT_W, CAT_H,
+  toEntry, zoneFor, createStore, applyAgents, createGarden, syncGarden, resizeGarden, settleDelay, settleGarden,
+  zoneRects, slotPoint, frameOf, isWalking, wanderPaths, progressOf, statusText, needsApproval, isNarrow,
+  PHASES, ZONES, TOP_ZONES, WALK_MS, CAT_W, CAT_H, WANDERERS,
 } from "../mods/board/garden.js";
-import { buildSheetSvg, ALL_ART, SPRITE, FRAME } from "../mods/board/cat-sprites.js";
+import { buildSheetSvg, ALL_ART, SPRITE, FRAME, CELL } from "../mods/board/cat-sprites.js";
 import { SHEET_FILE } from "../scripts/build-cat-sheet.mjs";
 
 const agent = (address, status, extra = {}) => ({ address, status, ...extra });
 const W = 1000, H = 300;
 // 정원 하나 + 저장소, 지정한 상태 목록으로 동기화
-function setup(list, { wanderers = 0 } = {}) {
-  const store = createStore(), g = createGarden({ wanderers, rng: seededRng(7) });
+function setup(list) {
+  const store = createStore(), g = createGarden();
   applyAgents(store, list);
   resizeGarden(g, W, H, store);
   syncGarden(g, store, { animate: false });
   return { store, g };
 }
-const update = ({ store, g }, list, animate = true) => { applyAgents(store, list); syncGarden(g, store, { animate }); };
-const run = (g, ms, dt = 100) => { for (let t = 0; t < ms; t += dt) stepGarden(g, dt); };
+const update = ({ store, g }, list, now = 0, animate = true) => { applyAgents(store, list); syncGarden(g, store, { now, animate }); };
 const inRect = (p, r) => p.x >= r.x && p.y >= r.y && p.x + CAT_W <= r.x + r.w + 0.5 && p.y <= r.y + r.h;
 
 test("toEntry: {id, status, phase|null, progress?}만 남기고 확인 안 된 값은 버린다", () => {
@@ -89,8 +88,19 @@ test("slotPoint: 구역 안에 자리 잡고, 많아도 구역 밖으로 나가�
   for (const n of [1, 3, 10, 25]) for (let i = 0; i < n; i++) {
     const p = slotPoint(r, i, n);
     assert.ok(p.x >= r.x && p.x + CAT_W <= r.x + r.w + 0.5, `x n=${n} i=${i}`);
-    assert.ok(p.y >= r.y && p.y + CAT_H <= r.y + r.h + CAT_H, `y n=${n} i=${i}`);
+    assert.ok(p.y >= r.y && p.y + CAT_H <= r.y + r.h, `y n=${n} i=${i}`);
   }
+});
+
+test("slotPoint: 높이가 모자라면 줄을 쌓지 않고 옆으로 겹친다, 넉넉하면 여러 줄", () => {
+  const short = { x: 0, y: 0, w: 160, h: 100 };
+  const ys = new Set(Array.from({ length: 5 }, (_, i) => slotPoint(short, i, 5).y));
+  assert.equal(ys.size, 1, "한 줄");
+  const tall = { x: 0, y: 0, w: 160, h: 300 };
+  const rows = new Set(Array.from({ length: 6 }, (_, i) => slotPoint(tall, i, 6).y));
+  assert.ok(rows.size >= 2, "여러 줄");
+  const xs = Array.from({ length: 2 }, (_, i) => slotPoint(tall, i, 2).x);
+  assert.ok(xs[1] - xs[0] >= CAT_W, "자리가 있으면 겹치지 않음");
 });
 
 test("0·1·10마리: 각자 자기 구역에 있다", () => {
@@ -109,73 +119,87 @@ test("0·1·10마리: 각자 자기 구역에 있다", () => {
   assert.ok(![...ten.g.cats.values()].some(c => ["design", "implement", "review", "test", "error"].includes(c.zone)));
 });
 
-test("상태가 바뀌면 1초 안에 새 구역에 도착한다(가장 먼 거리도)", () => {
+test("상태가 바뀌면 목표가 곧바로 새 구역, WALK_MS(<1초) 동안만 걷는 자세", () => {
   const s = setup([agent("t1", "idle")]);
-  const cat = s.g.cats.get("t1"), start = { x: cat.x, y: cat.y };
-  update(s, [agent("t1", "error")]); // 대기(왼쪽 위) → 에러(오른쪽 아래): 가장 먼 쪽
-  assert.ok(cat.walking);
-  stepGarden(s.g, 100);
-  assert.ok(cat.x !== start.x || cat.y !== start.y, "첫 틱(100ms)에 이미 움직임");
-  assert.ok(frameOf(cat) === FRAME.walk1R || frameOf(cat) === FRAME.walk2R);
-  run(s.g, WALK_MAX_MS);
-  assert.ok(!cat.walking);
-  assert.ok(inRect(cat, s.g.rects.error));
-  assert.ok(WALK_MAX_MS + 100 <= 1000, "10fps 틱 지연을 더해도 1초 이내");
+  const cat = s.g.cats.get("t1");
+  assert.ok(!isWalking(cat, 0), "처음 보는 고양이는 제자리에서 시작");
+  update(s, [agent("t1", "error")], 1000); // 대기(왼쪽 위) → 에러(오른쪽 아래): 가장 먼 쪽
+  assert.ok(inRect(cat, s.g.rects.error), "목표(=트랜지션 끝 값)가 바로 에러 구역");
+  assert.ok(isWalking(cat, 1000) && isWalking(cat, 1000 + WALK_MS - 1));
+  assert.equal(frameOf(cat, 1000), FRAME.walk1R, "오른쪽으로 걸어감");
+  assert.equal(settleDelay(s.g, 1000), WALK_MS);
+  assert.ok(WALK_MS < 1000, "1초 안에 도착");
+  assert.ok(!isWalking(cat, 1000 + WALK_MS));
+  assert.equal(settleDelay(s.g, 1000 + WALK_MS), null);
+  assert.equal(frameOf(cat, 1000 + WALK_MS), FRAME.sitR);
+  update(s, [agent("t1", "idle")], 5000);
+  assert.equal(frameOf(cat, 5000), FRAME.walk1L, "돌아올 땐 왼쪽을 보고 걸음");
+  assert.equal(frameOf(cat, 5000 + WALK_MS), FRAME.sleepL, "대기 구역에선 잠");
 });
 
-test("빠르게 여러 번 바뀌면 마지막 상태의 구역에 멈춘다", () => {
+test("빠르게 여러 번 바뀌면 마지막 상태가 이긴다(목표·걷기 끝 시각 모두 최신)", () => {
   const s = setup([agent("t1", "idle"), agent("t2", "working")]);
   const seq = ["working", "blocked", "done", "idle", "working", "done"];
-  for (const st of seq) { update(s, [agent("t1", st), agent("t2", "working")]); stepGarden(s.g, 30); }
-  run(s.g, 1000);
-  const cat = s.g.cats.get("t1");
+  seq.forEach((st, i) => update(s, [agent("t1", st), agent("t2", "working")], 100 + i * 30));
+  const cat = s.g.cats.get("t1"), last = 100 + (seq.length - 1) * 30;
   assert.equal(cat.zone, "done");
   assert.equal(cat.entry.status, "done");
-  assert.ok(!cat.walking && inRect(cat, s.g.rects.done));
-  assert.deepEqual({ x: cat.x, y: cat.y }, { x: cat.tx, y: cat.ty });
+  assert.ok(inRect(cat, s.g.rects.done));
+  assert.equal(cat.walkUntil, last + WALK_MS, "마지막 변경부터 WALK_MS");
+  assert.ok(last + WALK_MS - 100 < 1000, "첫 변경부터 따져도 1초 안에 멈춤");
 });
 
-test("미래의 phase 필드가 오면 설계→구현→리뷰→테스트 구역을 차례로 걷는다", () => {
+test("같은 상태가 다시 와도 걷지 않는다", () => {
+  const s = setup([agent("t1", "done")]);
+  update(s, [agent("t1", "done")], 100);
+  assert.equal(settleDelay(s.g, 100), null);
+});
+
+test("미래의 phase 필드가 오면 설계→구현→리뷰→테스트 구역으로 간다", () => {
   const s = setup([agent("t1", "working")]);
-  for (const phase of PHASES) {
-    update(s, [agent("t1", "working", { phase })]);
-    run(s.g, 1000);
+  PHASES.forEach((phase, i) => {
+    update(s, [agent("t1", "working", { phase })], i * 2000);
     const cat = s.g.cats.get("t1");
     assert.equal(cat.zone, phase);
     assert.ok(inRect(cat, s.g.rects[phase]));
-  }
+  });
 });
 
-test("animate=false면 걷지 않고 바로 옮긴다, 대기 고양이는 잔다", () => {
+test("animate=false면 걷지 않고 바로 옮긴다, 대기 고양이는 잔다, settleGarden은 걷기를 끝낸다", () => {
   const s = setup([agent("t1", "working")]);
-  update(s, [agent("t1", "idle")], false);
+  update(s, [agent("t1", "idle")], 100, false);
   const cat = s.g.cats.get("t1");
-  assert.ok(!cat.walking && inRect(cat, s.g.rects.idle));
-  assert.equal(frameOf(cat), FRAME.sleepR);
+  assert.ok(!isWalking(cat, 100) && inRect(cat, s.g.rects.idle));
+  assert.equal(frameOf(cat, 100), FRAME.sleepR);
+  update(s, [agent("t1", "done")], 200);
+  assert.ok(isWalking(cat, 200));
+  settleGarden(s.g);
+  assert.ok(!isWalking(cat, 200));
 });
 
-test("배경 고양이: 쉬다가 정원 안을 돌아다니고, 에이전트 고양이와 따로 논다", () => {
-  const s = setup([agent("t1", "idle")], { wanderers: 3 });
-  assert.equal(s.g.wanderers.length, 3);
-  let walked = 0;
-  for (let t = 0; t < 60000; t += 100) {
-    stepGarden(s.g, 100);
-    for (const w of s.g.wanderers) {
-      if (w.walking) walked++;
-      assert.ok(w.x >= 0 && w.y >= 0 && w.x <= W && w.y <= H, "정원 밖으로 나가지 않음");
-    }
+test("배경 고양이 길: 잔디밭 바닥에서 에이전트 고양이·장식을 피해 왕복, 정원 안", () => {
+  const empty = setup([]);
+  const lawn = empty.g.rects.unassigned, paths = wanderPaths(empty.g.rects);
+  assert.equal(paths.length, 1, "비어 있으면 한 구간 하나");
+  for (const w of paths) {
+    assert.ok(w.from >= lawn.x && w.to + CELL <= lawn.x + lawn.w && w.to > w.from);
+    assert.ok(w.y >= lawn.y && w.y + CELL <= lawn.y + lawn.h);
+    assert.ok(w.period >= 4000);
   }
-  assert.ok(walked > 0, "한 번은 걸었음");
-  assert.ok(!s.g.cats.get("t1").walking, "배경 고양이 때문에 에이전트 고양이가 움직이지 않음");
-  assert.ok(!s.g.cats.has("wander-0"));
+  const s = setup(["working", "blocked", "working"].map((st, i) => agent(`t${i}`, st)));
+  const cats = [...s.g.cats.values()].filter(c => c.zone === "unassigned");
+  const busy = wanderPaths(s.g.rects, cats);
+  assert.ok(busy.length >= 1 && busy.length <= WANDERERS);
+  for (const w of busy) for (const c of cats)
+    assert.ok(w.to + CELL <= c.x || w.from >= c.x + CAT_W, `${w.id}이 ${c.id}의 이름표와 겹치지 않음`);
+  assert.deepEqual(wanderPaths({ unassigned: { x: 0, y: 0, w: 50, h: 20 } }), [], "너무 작으면 없음");
 });
 
-test("크기가 바뀌면 바로 새 자리로, 좁으면 대체 화면", () => {
-  const s = setup([agent("t1", "done")], { wanderers: 2 });
+test("크기가 바뀌면 걷지 않고 바로 새 자리로, 좁으면 대체 화면", () => {
+  const s = setup([agent("t1", "done")]);
   resizeGarden(s.g, 700, 220, s.store);
   const cat = s.g.cats.get("t1");
-  assert.ok(!cat.walking && inRect(cat, s.g.rects.done));
-  for (const w of s.g.wanderers) assert.ok(w.x <= 700 && w.y <= 220);
+  assert.ok(!isWalking(cat, 0) && inRect(cat, s.g.rects.done));
   assert.ok(isNarrow({ width: 400, height: 300 }));
   assert.ok(isNarrow({ width: 900, height: 120 }));
   assert.ok(!isNarrow({ width: 900, height: 260 }));

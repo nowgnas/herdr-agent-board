@@ -1,5 +1,5 @@
-// 고양이 정원의 순수 로직: 상태 저장소, 상태→구역 매핑, 구역 배치, 목표 지점으로의 이동(트윈),
-// 배경 고양이 산책. herdr/gpui를 import하지 않으므로 node:test로 그대로 검사할 수 있습니다
+// 고양이 정원의 순수 로직: 상태 저장소, 상태→구역 매핑, 구역 배치, 고양이 목표 좌표(네이티브 트랜지션이 따라감),
+// 배경 고양이 길. herdr/gpui를 import하지 않으므로 node:test로 그대로 검사할 수 있습니다
 // (tests/garden.test.mjs). 그리기는 garden-view.js가 맡습니다.
 import { FRAME, AGENT_COATS, CELL, wanderRow } from "./cat-sprites.js";
 
@@ -86,6 +86,8 @@ export const PAD = 6, GAP = 6, HEADER = 18;
 export const CAT_W = 72, CAT_H = 66;   // 고양이 한 칸: 스프라이트(32) + 이름표 + 상태 + 진행 막대
 export const NARROW_W = 520, NARROW_H = 170;
 export const isNarrow = size => !size || size.width < NARROW_W || size.height < NARROW_H;
+// 이보다 많으면 정원 대신 간단한 목록(움직임 없음, 앞쪽 COMPACT_MAX_ROWS줄만)으로 보여 줍니다.
+export const GARDEN_MAX_CATS = 40, COMPACT_MAX_ROWS = 100;
 
 // 위 줄: 대기·설계·구현·리뷰·테스트·완료, 아래 줄: 단계 미지정 마당 + 에러/막힘 구석
 export function zoneRects(width, height) {
@@ -100,24 +102,37 @@ export function zoneRects(width, height) {
   return rects;
 }
 
-// 구역 안 i번째(전체 n마리) 고양이 칸의 왼쪽 위. 자리가 모자라면 겹쳐서라도 구역 안에 둡니다.
+// 구역 안 i번째(전체 n마리) 고양이 칸의 왼쪽 위. 다 들어가는 줄 수까지만 쓰고, 그래도 모자라면
+// 줄을 더 쌓지 않고 옆으로 겹쳐 세웁니다(이름표가 아래 고양이를 덮지 않게). 항상 구역 안에 둡니다.
+export const BUBBLE_LANE = 8; // 구역 이름 줄과 고양이 사이: '! 승인 대기' 말풍선 자리
 export function slotPoint(rect, i, n) {
-  const x0 = rect.x + 4, y0 = rect.y + HEADER, aw = Math.max(CAT_W, rect.w - 8), ah = Math.max(CAT_H, rect.h - HEADER - 2);
-  const cols = Math.max(1, Math.floor(aw / CAT_W));
-  const rows = Math.max(1, Math.ceil(n / cols));
+  const x0 = rect.x + 4, y0 = rect.y + HEADER + BUBBLE_LANE;
+  const aw = Math.max(CAT_W, rect.w - 8), ah = Math.max(CAT_H, rect.h - HEADER - BUBBLE_LANE - 2);
+  const maxRows = Math.max(1, Math.floor(ah / CAT_H));
+  let cols = Math.max(1, Math.floor(aw / CAT_W)), rows = Math.max(1, Math.ceil(n / cols));
+  if (rows > maxRows) { rows = maxRows; cols = Math.ceil(n / rows); }
+  const fits = cols * CAT_W <= aw;
+  const stepX = fits ? CAT_W : (aw - CAT_W) / Math.max(1, cols - 1);
   const used = Math.min(n, cols);
-  const stepX = n <= cols ? CAT_W : (aw - CAT_W) / Math.max(1, cols - 1);
-  const offX = n <= cols ? (aw - used * CAT_W) / 2 : 0;
+  const offX = fits ? (aw - used * CAT_W) / 2 : 0;
   const stepY = rows === 1 ? 0 : Math.min(CAT_H, (ah - CAT_H) / (rows - 1));
   const col = i % cols, row = Math.floor(i / cols);
   return { x: Math.round(x0 + offX + col * stepX), y: Math.round(y0 + row * stepY) };
 }
 
 // ---- 정원(고양이들) ----
+//
+// 움직임은 Herdr의 네이티브 모션이 맡습니다. 여기서는 "어디로 가야 하는지"(목표 좌표)와
+// "지금 걷는 중으로 보여야 하는지"(walkUntil)만 계산합니다. 프레임마다 위치를 계산하지 않습니다.
+// - 에이전트 고양이: 목표가 바뀌면 화면 요소의 left/top이 새 값이 되고,
+//   .transition("left"/"top", WALK_MS)이 GPUI 안에서 그 사이를 이어 줍니다. 걷는 도중에 또 바뀌면
+//   네이티브 트랜지션이 지금 위치에서 새 목표로 다시 향하므로 항상 마지막 상태가 이깁니다.
+// - 배경 고양이: wanderPaths()가 정한 길을 .loop("left")로 왕복합니다(스크립트 개입 없음).
 
-// 상태가 바뀐 고양이는 아무리 멀어도 WALK_MAX_MS 안에 도착합니다(10fps 틱 지연을 더해도 1초 이내).
-export const WALK_MAX_MS = 800, AGENT_MIN_SPEED = 160, WANDER_SPEED = 36;
-export const WANDER_REST_MIN = 2500, WANDER_REST_MAX = 7000;
+// 상태가 바뀐 고양이가 새 자리까지 걷는 시간(네이티브 트랜지션 길이). 1초보다 짧게.
+export const WALK_MS = 700;
+// 걷기 자세를 앉기로 되돌리는 한 번짜리 타이머의 여유
+export const SETTLE_SLACK_MS = 60;
 
 export function hashCode(s) {
   let h = 0;
@@ -126,29 +141,12 @@ export function hashCode(s) {
 }
 export const coatFor = id => hashCode(String(id)) % AGENT_COATS.length;
 
-// 시드가 있는 작은 난수(테스트에서 재현 가능하게)
-export function seededRng(seed = 1) {
-  let s = seed >>> 0 || 1;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-}
+export function createGarden() { return { cats: new Map(), size: null, rects: null }; }
 
-export function createGarden({ wanderers = 3, rng = Math.random } = {}) {
-  return { cats: new Map(), wanderers: Array.from({ length: wanderers }, (_, i) => ({ id: `wander-${i}`, kind: "wander", row: wanderRow(i), placed: false })),
-    size: null, rects: null, rng, clock: 0 };
-}
-
-function retarget(cat, tx, ty, animate) {
-  if (cat.tx === tx && cat.ty === ty) return;
-  cat.tx = tx; cat.ty = ty;
-  if (!animate) { cat.x = tx; cat.y = ty; cat.walking = false; return; }
-  const d = Math.hypot(tx - cat.x, ty - cat.y);
-  cat.speed = Math.max(AGENT_MIN_SPEED, d / (WALK_MAX_MS / 1000));
-  cat.walking = d > 0.5;
-  if (!cat.walking) { cat.x = tx; cat.y = ty; }
-}
-
-// 저장소의 최신 상태로 고양이 목표를 다시 정합니다. animate=false면 바로 그 자리로 옮깁니다.
-export function syncGarden(g, store, { animate = true } = {}) {
+// 저장소의 최신 상태로 고양이 목표를 다시 정합니다(now: ms 시계).
+// animate=true이고 목표가 바뀌었으면 그 고양이는 now+WALK_MS까지 "걷는 중"입니다.
+// animate=false(움직임 끔·창 숨김·크기 변경)면 걷지 않고 그 자리에 바로 섭니다.
+export function syncGarden(g, store, { now = 0, animate = true } = {}) {
   for (const id of [...g.cats.keys()]) if (!store.entries.has(id)) g.cats.delete(id);
   const byZone = new Map();
   for (const id of store.order) {
@@ -159,75 +157,76 @@ export function syncGarden(g, store, { animate = true } = {}) {
     byZone.get(zone).push(entry);
   }
   for (const [zone, entries] of byZone) entries.forEach((entry, i) => {
-    let cat = g.cats.get(entry.id);
     const p = g.rects ? slotPoint(g.rects[zone], i, entries.length) : { x: 0, y: 0 };
+    let cat = g.cats.get(entry.id);
     if (!cat) {
       // 처음 보는 고양이는 제자리에서 시작합니다(첫 화면에서 우르르 걷지 않게).
-      cat = { id: entry.id, kind: "agent", x: p.x, y: p.y, tx: p.x, ty: p.y, walking: false, speed: 0, facing: 1, tick: 0, row: coatFor(entry.id) };
+      cat = { id: entry.id, x: p.x, y: p.y, facing: 1, walkUntil: 0, row: coatFor(entry.id) };
       g.cats.set(entry.id, cat);
-    } else retarget(cat, p.x, p.y, animate);
+    } else if (cat.x !== p.x || cat.y !== p.y) {
+      if (animate) {
+        if (p.x !== cat.x) cat.facing = p.x < cat.x ? -1 : 1;
+        cat.walkUntil = now + WALK_MS;
+      } else cat.walkUntil = 0;
+      cat.x = p.x; cat.y = p.y;
+    }
     cat.entry = entry; cat.zone = zone;
   });
   return g;
 }
 
-const randomSpot = g => ({
-  x: Math.round(PAD + g.rng() * Math.max(0, g.size.width - 2 * PAD - CELL)),
-  y: Math.round(PAD + g.rng() * Math.max(0, g.size.height - 2 * PAD - CELL)),
-});
-
-// 크기가 바뀌면 구역을 다시 계산하고 에이전트 고양이는 새 자리로 바로 옮깁니다(크기 변경은 걷지 않음).
+// 크기가 바뀌면 구역을 다시 계산하고 고양이를 새 자리에 바로 세웁니다(크기 변경은 걷지 않음).
 export function resizeGarden(g, width, height, store) {
   if (g.size && g.size.width === width && g.size.height === height) return false;
-  const prev = g.size;
   g.size = { width, height };
   g.rects = zoneRects(width, height);
-  for (const w of g.wanderers) {
-    if (!w.placed) { const p = randomSpot(g); Object.assign(w, p, { tx: p.x, ty: p.y, walking: false, facing: 1, tick: 0, restUntil: g.clock + g.rng() * WANDER_REST_MAX, placed: true }); continue; }
-    const sx = prev?.width ? width / prev.width : 1, sy = prev?.height ? height / prev.height : 1;
-    const clampX = v => Math.max(PAD, Math.min(Math.max(PAD, width - PAD - CELL), Math.round(v)));
-    const clampY = v => Math.max(PAD, Math.min(Math.max(PAD, height - PAD - CELL), Math.round(v)));
-    w.x = clampX(w.x * sx); w.y = clampY(w.y * sy); w.tx = clampX(w.tx * sx); w.ty = clampY(w.ty * sy);
-  }
-  for (const cat of g.cats.values()) { cat.tx = null; cat.ty = null; }
   if (store) syncGarden(g, store, { animate: false });
   return true;
 }
 
-// 한 걸음: 목표 쪽으로 speed(px/s)만큼. 도착했으면 true.
-function advance(cat, dt) {
-  const dx = cat.tx - cat.x, dy = cat.ty - cat.y, d = Math.hypot(dx, dy);
-  if (dx !== 0) cat.facing = dx < 0 ? -1 : 1;
-  const move = cat.speed * dt / 1000;
-  if (move >= d) { cat.x = cat.tx; cat.y = cat.ty; cat.walking = false; return true; }
-  cat.x += dx / d * move; cat.y += dy / d * move; cat.tick++;
-  return false;
+export const isWalking = (cat, now) => cat.walkUntil > now;
+// 아직 걷는 고양이가 있으면 마지막 고양이가 도착할 때까지 남은 ms, 없으면 null.
+export function settleDelay(g, now) {
+  let until = 0;
+  for (const cat of g.cats.values()) if (cat.walkUntil > until) until = cat.walkUntil;
+  return until > now ? until - now : null;
 }
+// 움직임을 끄면 걷던 고양이를 모두 그 자리에 세웁니다.
+export function settleGarden(g) { for (const cat of g.cats.values()) cat.walkUntil = 0; }
 
-// dt(ms)만큼 시간을 흘립니다. 화면이 바뀌었으면(누가 움직였으면) true.
-export function stepGarden(g, dt) {
-  let changed = false;
-  g.clock += dt;
-  for (const cat of g.cats.values()) if (cat.walking) { advance(cat, dt); changed = true; }
-  if (!g.size) return changed;
-  for (const w of g.wanderers) {
-    if (!w.placed) continue;
-    if (w.walking) {
-      changed = true;
-      if (advance(w, dt)) w.restUntil = g.clock + WANDER_REST_MIN + g.rng() * (WANDER_REST_MAX - WANDER_REST_MIN);
-    } else if (g.clock >= w.restUntil) {
-      const p = randomSpot(g);
-      w.tx = p.x; w.ty = p.y; w.speed = WANDER_SPEED; w.walking = true; changed = true;
-    }
-  }
-  return changed;
-}
-
-// 지금 그릴 스프라이트 열: 걷는 중이면 걷기 두 프레임을 번갈아, 대기 중이면 잠자기, 그 밖엔 앉기.
-export function frameOf(cat) {
+// 지금 그릴 스프라이트 열: 걷는 중이면 걷기 프레임, 대기 중이면 잠자기, 그 밖엔 앉기.
+// (걷기 두 프레임을 번갈아 그리는 건 네이티브로 할 수 없어 한 프레임 + 위아래 흔들기 loop로 대신합니다.)
+export function frameOf(cat, now) {
   const left = cat.facing < 0;
-  if (cat.walking) return (cat.tick % 2 === 0) ? (left ? FRAME.walk1L : FRAME.walk1R) : (left ? FRAME.walk2L : FRAME.walk2R);
-  if (cat.kind === "agent" && cat.entry?.status === "idle") return left ? FRAME.sleepL : FRAME.sleepR;
+  if (isWalking(cat, now)) return left ? FRAME.walk1L : FRAME.walk1R;
+  if (cat.entry?.status === "idle") return left ? FRAME.sleepL : FRAME.sleepR;
   return left ? FRAME.sitL : FRAME.sitR;
 }
-export const isWalking = g => [...g.cats.values()].some(c => c.walking) || g.wanderers.some(w => w.walking);
+
+// ---- 배경 고양이 ----
+//
+// 정원 크기만으로 정해지는 왕복 길. 화면에서는 .loop("left", {from, to, period})로 네이티브 왕복합니다.
+// loop는 앞뒤가 대칭인 왕복이라 돌아올 때 방향을 바꿀 방법(반전 프레임으로 갈아 끼우기)이 없습니다.
+// 그래서 배경 고양이는 "오른쪽을 보고 걷는" 한 프레임으로 천천히 오가며, 흐리게(장식) 그립니다.
+export const WANDERERS = 3, WANDER_SPEED = 24; // px/s
+// 잔디밭(단계 미지정 마당) 바닥 줄에서 에이전트 고양이(이름표·막대 포함)와 오른쪽 아래 장식을 피한
+// 빈 구간마다 한 마리씩, 긴 구간부터 n마리까지. cats: 지금 잔디밭에 있는 에이전트 고양이 좌표들.
+export function wanderPaths(rects, cats = [], n = WANDERERS) {
+  const lawn = rects?.unassigned;
+  if (!lawn || lawn.h < HEADER + CELL + 4) return [];
+  const y = lawn.y + lawn.h - CELL - 2;
+  const lo = lawn.x + 8, hi = lawn.x + lawn.w - CELL - 10; // 오른쪽 아래 장식 자리 비우기
+  const blocked = cats.filter(c => c.y + CAT_H > y && c.y < y + CELL)
+    .map(c => [c.x - 6, c.x + CAT_W + 6]).sort((p, q) => p[0] - q[0]);
+  const free = [];
+  let start = lo;
+  for (const [b0, b1] of blocked) { if (b0 > start) free.push([start, b0]); start = Math.max(start, b1); }
+  if (hi > start) free.push([start, hi]);
+  return free.map(([s, e]) => [Math.round(s), Math.round(Math.min(e, hi) - CELL)])
+    .filter(([from, to]) => to - from >= CELL * 1.5)
+    .sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]) || p[0] - q[0])
+    .slice(0, n)
+    .sort((p, q) => p[0] - q[0])
+    .map(([from, to], i) => ({ id: `wander-${i}`, row: wanderRow(i), y, from, to,
+      period: Math.max(4000, Math.round(2 * (to - from) / WANDER_SPEED * 1000)) }));
+}
