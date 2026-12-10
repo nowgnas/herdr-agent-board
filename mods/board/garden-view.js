@@ -334,7 +334,7 @@ export class GardenView {
     return v_flex().id("garden-compact").absolute().inset_0().bg(t.canvas).overflow_y_scrollbar().px(10).py(6).gap(4)
       .child(div().text_size(8.5).text_color(t.muted).child(this.fallbackNote(this.simple())))
       .children(list.slice(0, COMPACT_MAX_ROWS).map(a => {
-        const cat = this.g.cats.get(a.address), entry = cat?.entry ?? { id: a.address, status: a.status, phase: null, space: a.space };
+        const cat = this.g.cats.get(a.address), entry = this.store.entries.get(a.address) ?? { id: a.address, status: a.status, phase: null, space: a.space };
         const [ko, en] = statusText(entry);
         const col = { idle: FRAME.sleep, done: FRAME.happy, blocked: FRAME.alert }[entry.status] ?? FRAME.sit;
         return h_flex().id(`garden-row-${a.address}`).flex_none().h(38).px(4).gap(8).items_center().rounded(5)

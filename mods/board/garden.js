@@ -273,7 +273,11 @@ function plotsFor(g, store, spaceList) {
 // animate=false(움직임 끔·창 숨김·크기 변경)면 걷지 않고 그 자리에 바로 섭니다.
 export function syncGarden(g, store, { now = 0, animate = true, spaces = g.spaces ?? [] } = {}) {
   g.spaces = spaces;
-  for (const id of [...g.cats.keys()]) if (!store.entries.has(id)) g.cats.delete(id);
+  // 칸 배치가 없어(목록으로 볼 때) 아래 루프를 안 거쳐도 cat.entry는 최신 상태여야 합니다.
+  for (const [id, cat] of [...g.cats]) {
+    const entry = store.entries.get(id);
+    if (entry) cat.entry = entry; else g.cats.delete(id);
+  }
   g.plots = plotsFor(g, store, spaces);
   for (const plot of g.plots) for (const side of ["rest", "lawn"]) plot[side].forEach((entry, i) => {
     const p = slotIn(plot, side, i);

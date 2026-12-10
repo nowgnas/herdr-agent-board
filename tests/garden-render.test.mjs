@@ -323,6 +323,21 @@ test("좁은 창: 간단한 목록(스페이스 이름 포함), 클릭하면 터
   assert.ok(texts(byIdPrefix(tree, "garden-row-t3")[0]).some(s => s.includes("name-s1")));
 });
 
+test("정원에서 낮은 창으로 줄인 뒤(칸 배치 불가) 상태가 바뀌면 목록도 최신 상태('! 승인 대기' 포함)", () => {
+  env(mkAgents(["working", "idle"]));
+  const m = mount();
+  let tree = m.render();
+  assert.equal(cats(tree).length, 2, "처음엔 정원");
+  byIdPrefix(tree, "garden-field")[0].handlers.on_size_change({ width: 300, height: 120 }, m.cx);
+  globalThis.__herdr.agents = mkAgents(["blocked", "done"]);
+  tree = m.render();
+  assert.equal(byIdPrefix(tree, "garden-row-").length, 2, "목록으로");
+  const row1 = byIdPrefix(tree, "garden-row-t1")[0], row2 = byIdPrefix(tree, "garden-row-t2")[0];
+  assert.ok(texts(row1).includes("! 승인 대기"), "승인 대기 말풍선");
+  assert.ok(texts(row1).some(s => s.includes("승인 대기")) && !texts(row1).some(s => s.includes("작업 중")), "옛 상태가 아님");
+  assert.ok(texts(row2).some(s => s.includes("완료")), "대기 → 완료");
+});
+
 test("낮은 창(700×170): 고양이가 잘리지 않게 목록으로", () => {
   env(mkAgents(["working", "blocked"]));
   const tree = mount({ width: 700, height: 170 }).render();
