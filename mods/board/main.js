@@ -5,6 +5,7 @@ import { agents, spaces, panes, props, run, openOverlay, focused, theme, pickFol
 import { BOARD_VIRTUAL_MIN_CARDS } from "./_common/limits.js";
 import { virtualSlice, wheelScroll, scrollThumb } from "./_common/virtual.js";
 import { lang, setLang, tr } from "./_common/i18n.js";
+import { GardenView, cardsView, viewToggle } from "./garden-view.js";
 
 function findNode(node, id) {
   if (node?.id === id) return node;
@@ -57,6 +58,8 @@ export default class Board extends View {
       this.filterInput.on("change", (_e, cx) => { this.filterText = this.filterInput.value(); cx.notify(); });
       this.filterStatuses = new Set(states().map(s => s.key));
       this.filterBranches = new Set();
+      // board-cards 블록의 기본 보기는 고양이 정원, 토글로 기존 칸반
+      this.garden = new GardenView();
     }
     if (checking()) return;
     if (role === "sidebar") {
@@ -153,6 +156,7 @@ export default class Board extends View {
     const resettable = Boolean(this.filterText) || this.filterStatuses.size < states().length || this.filterBranches.size > 0;
     return h_flex().id("board-filter-bar").flex_none().h(32).px(14).gap(5).items_center()
       .bg(colors().white).border_b(1).border_color(colors().line)
+      .child(viewToggle())
       .child(Input.new(this.filterInput).w(170).flex_none().h(22).px(7).items_center().rounded(4)
         .border(1).border_color(t.input).bg(t.background).text_color(t.foreground).text_size(10.5))
       .children(states().map(state => {
@@ -229,7 +233,8 @@ export default class Board extends View {
           })).child("+")))
       .child(v_flex().flex_1().min_h(0).px(6).overflow_y_scrollbar().children(rows));
   }
-  render() {
+  close() { this.garden?.stop(); }
+  render(cx) {
     const role = props()?.role;
     if (role === "sidebar") return this.sidebar();
     if (role === "path-tabs") return this.pathTabs();
@@ -279,6 +284,8 @@ export default class Board extends View {
     const order = columns.flatMap(s => list.filter(a => a.status === s.key).map(a => a.address));
     const orderKey = order.join("\n");
     if (orderKey !== this.agentOrder) { this.agentOrder = orderKey; setAgentOrder(order); }
+    if (cardsView() === "garden") return this.garden.render(cx, list, tabLabel);
+    this.garden.stop();
     const q = this.filterText.trim().toLowerCase();
     const filtered = list.filter(a => {
       if (!this.filterStatuses.has(a.status)) return false;
