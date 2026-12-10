@@ -1,4 +1,4 @@
-# herdr-agent-board
+# 고양이 정원 (Cat Garden)
 
 A custom **"board"** layout and companion mods for [Herdr](https://herdr.dev) — an overview of every agent terminal (Claude Code, Codex, ...) across all your spaces, paired with live workspace tabs and day-to-day review panels for changed files, diffs, commits, search, usage/cost, and today's todo.
 
