@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import {
   toEntry, zoneFor, createStore, applyAgents, createGarden, syncGarden, resizeGarden, settleDelay, settleGarden,
   zoneRects, slotPoint, zoneGrid, fallbackReason, frameOf, isWalking, wanderPaths, progressOf, statusText, needsApproval, isNarrow,
-  PHASES, ZONES, TOP_ZONES, WALK_MS, CAT_W, CAT_H, WANDERERS, GARDEN_MAX_CATS, SLOT_BOTTOM, SLOT_INSET,
+  PHASES, ZONES, TOP_ZONES, WALK_MS, CAT_W, CAT_H, WANDERERS, GARDEN_MAX_CATS, SLOT_BOTTOM, SLOT_INSET, TIERS,
 } from "../mods/board/garden.js";
 import { buildSheetSvg, ALL_ART, SPRITE, FRAME, CELL } from "../mods/board/cat-sprites.js";
 import { SHEET_FILE } from "../scripts/build-cat-sheet.mjs";
@@ -23,8 +23,10 @@ function setup(list, w = W, h = H) {
 }
 const update = ({ store, g }, list, now = 0, animate = true) => { applyAgents(store, list); syncGarden(g, store, { now, animate }); };
 // 고양이 전체(스프라이트·이름표·상태·진행 막대 = CAT_W×CAT_H)가 구역 안에 있는지
-const inRect = (p, r) => p.x >= r.x && p.y >= r.y && p.x + CAT_W <= r.x + r.w + 0.5 && p.y + CAT_H <= r.y + r.h + 0.5;
-const overlap = (a, b) => a.x < b.x + CAT_W && b.x < a.x + CAT_W && a.y < b.y + CAT_H && b.y < a.y + CAT_H;
+// (붐비는 구역의 고양이는 더 작은 칸 — 자리의 w/h를 그대로 씁니다)
+const cw = p => p.w ?? CAT_W, ch = p => p.h ?? CAT_H;
+const inRect = (p, r) => p.x >= r.x && p.y >= r.y && p.x + cw(p) <= r.x + r.w + 0.5 && p.y + ch(p) <= r.y + r.h + 0.5;
+const overlap = (a, b) => a.x < b.x + cw(b) && b.x < a.x + cw(a) && a.y < b.y + ch(b) && b.y < a.y + ch(a);
 // 정원을 보여 주기로 했다면(fallbackReason === null) 모든 고양이가 자기 구역 안에 통째로 있고 서로 겹치지 않아야 합니다.
 function assertGardenOk(w, h, list, label = `${w}x${h}`) {
   const store = createStore(), g = createGarden();
@@ -102,8 +104,8 @@ test("slotPoint: 구역 안에 자리 잡고, 많아도 구역 밖으로 나가�
   const r = zoneRects(W, H).unassigned;
   for (const n of [1, 3, 10, 25]) for (let i = 0; i < n; i++) {
     const p = slotPoint(r, i, n);
-    assert.ok(p.x >= r.x && p.x + CAT_W <= r.x + r.w + 0.5, `x n=${n} i=${i}`);
-    assert.ok(p.y >= r.y && p.y + CAT_H <= r.y + r.h, `y n=${n} i=${i}`);
+    assert.ok(p.x >= r.x && p.x + p.w <= r.x + r.w + 0.5, `x n=${n} i=${i}`);
+    assert.ok(p.y >= r.y && p.y + p.h <= r.y + r.h, `y n=${n} i=${i}`);
   }
 });
 
@@ -123,7 +125,7 @@ test("slotPoint: 수용량(zoneGrid) 안의 자리는 서로 겹치지 않고 �
 test("같은 상태 10마리(520×300): 겹쳐 세우지 않고 목록으로 — 넉넉한 창에서는 각자 다른 자리", () => {
   const idle10 = Array.from({ length: 10 }, (_, i) => agent(`t${i}`, "idle"));
   assert.notEqual(assertGardenOk(520, 300, idle10), null, "520×300에서는 정원 대신 목록");
-  assert.equal(assertGardenOk(700, 300, idle10), "crowded", "구역 수용량 초과");
+  assert.equal(assertGardenOk(700, 300, idle10), null, "700×300: 작은 칸 + 넓힌 구역으로 정원");
   assert.equal(assertGardenOk(1400, 900, idle10), null, "큰 창에서는 정원");
   const s = setup(idle10, 1400, 900);
   assert.equal(new Set([...s.g.cats.values()].map(c => `${c.x},${c.y}`)).size, 10, "목표 좌표도 모두 다름");
@@ -139,6 +141,9 @@ test("정원을 보여 주는 모든 크기·분포에서 고양이 전체가 �
     Array.from({ length: 30 }, (_, i) => agent(`w${i}`, "working", { phase: PHASES[i % 4] })),
   ];
   let shown = 0;
+  sets.push(Array.from({ length: 40 }, (_, i) => agent(`b${i}`, "idle")),
+    Array.from({ length: 12 }, (_, i) => agent(`r${i}`, "error")),
+    Array.from({ length: 20 }, (_, i) => agent(`d${i}`, i % 2 ? "done" : "idle")));
   for (let w = 400; w <= 1800; w += 37) for (let h = 120; h <= 900; h += 23) for (const list of sets)
     if (assertGardenOk(w, h, list) === null) shown++;
   assert.ok(shown > 100, "정원이 실제로 그려지는 경우도 충분히 검사");
@@ -148,7 +153,8 @@ test("대체 화면 경계: 고양이 하나가 통째로 들어가지 않는 �
   // 고양이 하나가 구역 테두리 여백(양옆 SLOT_INSET, 아래 SLOT_BOTTOM)을 남기고 통째로 들어가는지
   // (좌표 반올림으로 생기는 0.5px는 허용)
   const inner = r => ({ x: r.x + SLOT_INSET - 0.5, y: r.y, w: r.w - 2 * SLOT_INSET + 0.5, h: r.h - SLOT_BOTTOM });
-  const oneFits = (w, h) => Object.values(zoneRects(w, h)).every(r => inRect(slotPoint(r, 0, 1), inner(r)));
+  // (기본 크기 칸 기준 — 작은 칸은 붐빌 때만 씁니다)
+  const oneFits = (w, h) => Object.values(zoneRects(w, h)).every(r => { const p = slotPoint(r, 0, 1); return p.tier === "full" && inRect(p, inner(r)); });
   // 리뷰 사례: 700×170은 단계 미지정 고양이 하단이 잘리던 크기
   assert.ok(isNarrow({ width: 700, height: 170 }));
   for (let h = 100; h <= 400; h++) assert.equal(isNarrow({ width: 1000, height: h }), !oneFits(1000, h), `1000×${h}`);
@@ -253,7 +259,7 @@ test("배경 고양이 길: 잔디밭 바닥에서 에이전트 고양이·장�
   const busy = wanderPaths(s.g.rects, cats);
   assert.ok(busy.length >= 1 && busy.length <= WANDERERS);
   for (const w of busy) for (const c of cats)
-    assert.ok(w.to + CELL <= c.x || w.from >= c.x + CAT_W, `${w.id}이 ${c.id}의 이름표와 겹치지 않음`);
+    assert.ok(w.to + CELL <= c.x || w.from >= c.x + cw(c), `${w.id}이 ${c.id}의 이름표와 겹치지 않음`);
   assert.deepEqual(wanderPaths({ unassigned: { x: 0, y: 0, w: 50, h: 20 } }), [], "너무 작으면 없음");
 });
 
@@ -274,4 +280,73 @@ test("스프라이트: 모든 그림이 16x16이고 커밋된 cats.svg가 생성
     for (const row of art) assert.equal(row.length, SPRITE, row);
   }
   assert.equal(readFileSync(SHEET_FILE, "utf8"), buildSheetSvg(), "node scripts/build-cat-sheet.mjs로 다시 만드세요");
+});
+
+// ---- 기본 크기(layouts/board.json: 패널 290px → 툴바 빼고 필드 약 258px, 폭 1000~1200px) ----
+const FIELD_H = 258;
+const idleN = (n, pre = "i") => Array.from({ length: n }, (_, i) => agent(`${pre}${i}`, "idle"));
+const mixed10 = ["idle", "working", "blocked", "done", "working", "idle", "done", "working", "blocked", "idle"].map((s, i) => agent(`m${i}`, s));
+
+test("기본 크기: 한 구역 10마리·섞인 10마리·40마리도 정원 — 겹침 없음, 통째로 자기 구역 안", () => {
+  for (const w of [1000, 1100, 1200]) for (const h of [FIELD_H, 260]) {
+    const sets = {
+      idle10: idleN(10), done10: Array.from({ length: 10 }, (_, i) => agent(`d${i}`, "done")),
+      error10: Array.from({ length: 10 }, (_, i) => agent(`e${i}`, "error")),
+      design10: Array.from({ length: 10 }, (_, i) => agent(`g${i}`, "working", { phase: "design" })),
+      mixed10, idle40: idleN(40),
+      spread40: Array.from({ length: 40 }, (_, i) => agent(`s${i}`, ["idle", "done", "error", "working", "blocked"][i % 5], { phase: i % 3 ? PHASES[i % 4] : undefined })),
+    };
+    for (const [name, list] of Object.entries(sets)) assert.equal(assertGardenOk(w, h, list, `${w}x${h} ${name}`), null, `${w}x${h} ${name}: 정원`);
+  }
+});
+
+test("붐비는 구역은 작은 칸: 수용량 안이면 기본 칸, 넘치면 compact → mini, 좌표는 고유", () => {
+  const two = setup(idleN(2), 1000, FIELD_H), three = setup(idleN(3), 1000, FIELD_H), ten = setup(idleN(10), 1000, FIELD_H);
+  assert.ok([...two.g.cats.values()].every(c => c.tier === "full" && c.w === CAT_W && c.h === CAT_H), "2마리는 기본 칸");
+  assert.ok([...three.g.cats.values()].every(c => c.tier !== "full" && c.w < CAT_W), "3마리부터 작은 칸");
+  const tiers = new Set([...ten.g.cats.values()].map(c => c.tier));
+  assert.equal(tiers.size, 1, "한 구역 안에서는 같은 크기");
+  assert.equal(new Set([...ten.g.cats.values()].map(c => `${c.x},${c.y}`)).size, 10);
+  // 고양이 칸은 스프라이트(CELL)보다 작아지지 않는다 — 한 마리씩 누를 수 있게
+  for (const t of TIERS) assert.ok(t.w >= CELL && t.h >= CELL);
+});
+
+test("자리가 남으면 구역 폭은 그대로(같은 폭), 모자랄 때만 붐비는 구역을 넓힌다", () => {
+  const even = zoneRects(1000, FIELD_H);
+  const counts = new Map([["idle", 2], ["done", 1], ["unassigned", 5]]);
+  assert.deepEqual(zoneRects(1000, FIELD_H, counts), even, "다 들어가면 구역이 움직이지 않음");
+  const crowded = zoneRects(700, FIELD_H, new Map([["idle", 15]]));
+  assert.ok(crowded.idle.w > even.idle.w * 700 / 1000, "붐비는 대기 구역이 넓어짐");
+  for (const k of TOP_ZONES) assert.ok(crowded[k].w >= CAT_W + 2 * SLOT_INSET, `${k}: 빈 구역도 기본 고양이 한 마리 폭`);
+  const list = Object.values(crowded);
+  for (const a of list) for (const b of list) if (a !== b)
+    assert.ok(a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01);
+  assert.ok(list.every(r => r.x >= 0 && r.x + r.w <= 700 + 0.01));
+  assert.equal(zoneRects(700, FIELD_H, new Map([["idle", 500]])), null, "정말 못 넣으면 null");
+});
+
+test("수용량 경계(필드 높이 258): 직전은 정원, 초과는 목록 — 기본 폭은 40마리까지 한 구역에", () => {
+  const reason = (w, list) => { const s = createStore(); applyAgents(s, list); return fallbackReason({ width: w, height: FIELD_H }, s); };
+  for (const w of [1000, 1200]) {
+    assert.equal(reason(w, idleN(GARDEN_MAX_CATS)), null, `${w}: 대기 ${GARDEN_MAX_CATS}마리`);
+    assert.equal(reason(w, idleN(GARDEN_MAX_CATS + 1)), "many");
+  }
+  const cap = Array.from({ length: GARDEN_MAX_CATS + 1 }, (_, n) => n).findLast(n => reason(700, idleN(n)) === null);
+  assert.ok(cap >= 10 && cap < GARDEN_MAX_CATS, `700px 대기 구역 수용량 ${cap}`);
+  assert.equal(assertGardenOk(700, FIELD_H, idleN(cap)), null, "수용량 직전: 정원, 겹침 없음");
+  assert.equal(reason(700, idleN(cap + 1)), "crowded", "수용량 초과: 목록");
+});
+
+test("상태가 바뀌어 수용량을 넘으면 목록, 돌아오면 정원 — 같은 id, 최신 상태 자리", () => {
+  const cap = Array.from({ length: 41 }, (_, n) => n).findLast(n => { const s = createStore(); applyAgents(s, idleN(n)); return fallbackReason({ width: 700, height: FIELD_H }, s) === null; });
+  const base = idleN(cap), s = setup([...base, agent("x", "working")], 700, FIELD_H);
+  assert.equal(fallbackReason(s.g.size, s.store), null);
+  update(s, [...base, agent("x", "idle")], 100);
+  assert.equal(fallbackReason(s.g.size, s.store), "crowded");
+  update(s, [...base, agent("x", "done")], 200);
+  assert.equal(fallbackReason(s.g.size, s.store), null);
+  const x = s.g.cats.get("x");
+  assert.equal(x.zone, "done");
+  assert.ok(inRect(x, s.g.rects.done));
+  assert.equal(assertGardenOk(700, FIELD_H, [...base, agent("x", "done")]), null);
 });

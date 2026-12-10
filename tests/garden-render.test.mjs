@@ -61,7 +61,12 @@ function mount(size = { width: 1000, height: 340 }) {
 const cat = (tree, id) => byIdPrefix(tree, `garden-cat-${id}`)[0];
 const pos = node => ({ x: node.props.left, y: node.props.top });
 const zoneRect = (tree, key) => { const z = byIdPrefix(tree, `garden-zone-${key}`)[0].props; return { x: z.left, y: z.top, w: z.w, h: z.h }; };
-const inZone = (tree, id, key) => { const p = pos(cat(tree, id)), r = zoneRect(tree, key); return p.x >= r.x && p.y >= r.y && p.x + CAT_W <= r.x + r.w + 0.5 && p.y + CAT_H <= r.y + r.h + 0.5; };
+const box = node => ({ x: node.props.left, y: node.props.top, w: node.props.w, h: node.props.h });
+const inZone = (tree, id, key) => { const p = box(cat(tree, id)), r = zoneRect(tree, key); return p.x >= r.x && p.y >= r.y && p.x + p.w <= r.x + r.w + 0.5 && p.y + p.h <= r.y + r.h + 0.5; };
+const noOverlap = nodes => { const ps = nodes.map(box);
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++)
+    assert.ok(ps[i].x + ps[i].w <= ps[j].x || ps[j].x + ps[j].w <= ps[i].x || ps[i].y + ps[i].h <= ps[j].y || ps[j].y + ps[j].h <= ps[i].y,
+      `${nodes[i].props.id}와 ${nodes[j].props.id}가 겹침`); };
 // 고양이 요소에 붙은 네이티브 트랜지션, 걷는 중 통통 loop, 지금 그린 스프라이트 열
 const transitions = node => motionsOf(node).filter(m => m[0] === "transition").map(m => [m[1], m[2].duration]);
 const bobbing = node => motionsOf(node.kids[0]).some(m => m[0] === "loop" && m[1] === "top");
@@ -243,11 +248,11 @@ test("같은 상태 10마리(520×300): 겹친 고양이 대신 한 마리씩 �
   assert.equal(m.cx.live().length, 0);
 });
 
-test("구역 자리가 모자라면(700×300, 대기 10마리) 그 이유를 알려 주는 목록", () => {
-  env(mkAgents(Array(10).fill("idle")));
-  const tree = mount({ width: 700, height: 300 }).render();
+test("구역 자리가 정말 모자라면(700×258, 대기 30마리) 그 이유를 알려 주는 목록", () => {
+  env(mkAgents(Array(30).fill("idle")));
+  const tree = mount({ width: 700, height: 258 }).render();
   assert.equal(byIdPrefix(tree, "garden-cat-").length, 0);
-  assert.equal(byIdPrefix(tree, "garden-row-").length, 10);
+  assert.equal(byIdPrefix(tree, "garden-row-").length, 30);
   assert.ok(texts(tree).some(s => s.includes("자리가 모자라")));
 });
 
@@ -263,10 +268,7 @@ test("정원으로 그린 고양이는 서로 겹치지 않고 통째로 자기 
   const tree = mount({ width: 1200, height: 420 }).render();
   const nodes = byIdPrefix(tree, "garden-cat-");
   assert.equal(nodes.length, 11);
-  const ps = nodes.map(pos);
-  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++)
-    assert.ok(ps[i].x + CAT_W <= ps[j].x || ps[j].x + CAT_W <= ps[i].x || ps[i].y + CAT_H <= ps[j].y || ps[j].y + CAT_H <= ps[i].y,
-      `${nodes[i].props.id}와 ${nodes[j].props.id}가 겹침`);
+  noOverlap(nodes);
   const want = { idle: "idle", working: "unassigned", blocked: "unassigned", done: "done" };
   [...statuses, "idle"].forEach((s, i) => assert.ok(inZone(tree, `t${i + 1}`, want[s]), `t${i + 1}`));
 });
@@ -287,4 +289,79 @@ test("EN: 구역과 말풍선이 영어로", () => {
   assert.ok(texts(tree).includes("! Needs approval"));
   assert.ok(texts(tree).includes("Cat garden"));
   assert.ok(texts(tree).includes("Phase unknown"));
+});
+
+// ---- 실제 기본 크기: layouts/board.json의 290px 패널에서 툴바(30px)·테두리를 빼면 필드 약 258px ----
+const DEFAULT = { width: 1000, height: 258 };
+const want = { idle: "idle", working: "unassigned", blocked: "unassigned", done: "done", error: "error" };
+
+for (const [name, list] of [["대기 10마리", Array(10).fill("idle")], ["에러 10마리", Array(10).fill("error")], ["섞인 10마리", statuses]])
+  for (const width of [1000, 1200]) test(`기본 크기 ${width}×258, ${name}: 정원 — 겹침 없음, 통째로 자기 구역, 한 마리씩 클릭`, () => {
+    env(mkAgents(list));
+    const m = mount({ width, height: 258 }), tree = m.render();
+    const nodes = byIdPrefix(tree, "garden-cat-");
+    assert.equal(nodes.length, 10);
+    assert.equal(byIdPrefix(tree, "garden-row-").length, 0, "목록으로 바뀌지 않음");
+    noOverlap(nodes);
+    list.forEach((s, i) => assert.ok(inZone(tree, `t${i + 1}`, want[s]), `t${i + 1}(${s}) → ${want[s]}`));
+    for (const n of nodes) assert.ok(n.props.w >= CELL && n.props.h >= CELL, "스프라이트보다 작지 않은 클릭 칸");
+    cat(tree, "t6").handlers.on_click({}, m.cx);
+    assert.deepEqual(globalThis.__herdr.runs.at(-1), ["agent.focus", { terminal: "t6" }]);
+    // 작은 칸에서도 이름과 상태는 툴팁으로
+    assert.ok(nodes.every(n => typeof n.props.tooltip === "string" && n.props.tooltip.includes(`agent ${n.props.id.slice(12)}`)));
+  });
+
+test("기본 크기, 대기 3마리: 예전처럼 목록으로 바뀌지 않고 정원(작은 칸)", () => {
+  env(mkAgents(Array(3).fill("idle")));
+  const tree = mount(DEFAULT).render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, 3);
+  assert.ok(byIdPrefix(tree, "garden-cat-").every(n => n.props.w < CAT_W), "붐비는 구역은 작은 칸");
+});
+
+test("기본 크기 수용량 경계: 40마리는 정원, 41마리는 목록", () => {
+  env(mkAgents(Array(40).fill("idle")));
+  let tree = mount(DEFAULT).render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, 40);
+  noOverlap(byIdPrefix(tree, "garden-cat-"));
+  env(mkAgents(Array(41).fill("idle")));
+  tree = mount(DEFAULT).render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, 0);
+  assert.equal(byIdPrefix(tree, "garden-row-").length, 41);
+});
+
+test("700×258 수용량 직전·초과: 상태가 바뀌면 정원↔목록, 돌아오면 같은 id로 최신 구역에", () => {
+  // 대기 구역 수용량 찾기(정원으로 그려지는 최대 마릿수)
+  let cap = 0;
+  for (let n = 1; n <= 40; n++) {
+    env(mkAgents(Array(n).fill("idle")));
+    if (byIdPrefix(mount({ width: 700, height: 258 }).render(), "garden-cat-").length === n) cap = n; else break;
+  }
+  assert.ok(cap >= 10, `700px에서도 한 구역 10마리 이상(${cap})`);
+  const agentsWith = last => mkAgents([...Array(cap).fill("idle"), last]);
+  env(agentsWith("working"));
+  const m = mount({ width: 700, height: 258 });
+  let tree = m.render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, cap + 1, "직전: 정원");
+  noOverlap(byIdPrefix(tree, "garden-cat-"));
+  globalThis.__herdr.agents = agentsWith("idle");
+  tree = m.render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, 0, "초과: 목록");
+  assert.equal(byIdPrefix(tree, "garden-row-").length, cap + 1);
+  assert.ok(texts(tree).some(s => s.includes("자리가 모자라")));
+  globalThis.__herdr.agents = agentsWith("done");
+  tree = m.render();
+  assert.equal(byIdPrefix(tree, "garden-cat-").length, cap + 1, "다시 정원");
+  assert.ok(inZone(tree, `t${cap + 1}`, "done"), "마지막 상태(완료) 자리");
+  assert.deepEqual(transitions(cat(tree, `t${cap + 1}`)), [["left", WALK_MS], ["top", WALK_MS]], "네이티브 transition 유지");
+  noOverlap(byIdPrefix(tree, "garden-cat-"));
+});
+
+test("붐벼서 구역 폭이 바뀌면 구역도 같은 네이티브 transition으로", () => {
+  env(mkAgents(["idle", "working"]));
+  const m = mount({ width: 700, height: 258 });
+  m.render();
+  globalThis.__herdr.agents = mkAgents(Array(14).fill("idle"));
+  const tree = m.render(), z = byIdPrefix(tree, "garden-zone-idle")[0];
+  assert.ok(z.props.w > 120, "대기 구역이 넓어짐");
+  assert.deepEqual(transitions(z), [["left", WALK_MS], ["top", WALK_MS], ["width", WALK_MS]]);
 });
