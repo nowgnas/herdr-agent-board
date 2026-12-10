@@ -1,4 +1,4 @@
-# herdr-agent-board
+# 고양이 정원 (Cat Garden)
 
 A dark workspace layout ("Board") for Herdr that pairs a pixel-art **Cat garden** (or toggleable 4-column **Kanban**) of every agent terminal across your spaces with a live workspace split (path tabs, active terminal panes, and a toggleable diff/Markdown/code preview), a left sidebar of spaces and monthly Claude/Codex skill & cost stats, and a collapsible right-hand Files column of uncommitted changes, lazy file tree, recent commits, and today's markdown todo list with a growing pixel pet.
 

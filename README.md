@@ -1,4 +1,4 @@
-# herdr-agent-board
+# 고양이 정원 (Cat Garden)
 
 A custom **"board"** layout and companion mods for [Herdr](https://herdr.dev) — an overview of every agent terminal (Claude Code, Codex, ...) across all your spaces, paired with live workspace tabs and day-to-day review panels for changed files, diffs, commits, search, usage/cost, and today's todo.
 
@@ -102,10 +102,10 @@ Crowded spaces step down through `full` (80×78), `compact` (56×58), and `mini`
 Copy the layout, theme, and `board*` mods into your Herdr home (`~/.config/herdr-app` by default, or `$HERDR_APP_HOME`):
 
 ```sh
-git clone https://github.com/nowgnas/herdr-agent-board.git /tmp/herdr-agent-board
-cp -R /tmp/herdr-agent-board/layouts/board.json ~/.config/herdr-app/layouts/
-cp -R /tmp/herdr-agent-board/themes/board-readable-dark.json ~/.config/herdr-app/themes/
-cp -R /tmp/herdr-agent-board/mods/board*/ ~/.config/herdr-app/mods/
+git clone https://github.com/nowgnas/herdr-cat-garden.git /tmp/herdr-cat-garden
+cp -R /tmp/herdr-cat-garden/layouts/board.json ~/.config/herdr-app/layouts/
+cp -R /tmp/herdr-cat-garden/themes/board-readable-dark.json ~/.config/herdr-app/themes/
+cp -R /tmp/herdr-cat-garden/mods/board*/ ~/.config/herdr-app/mods/
 herdr-app do layout.switch --name board
 ```
 
