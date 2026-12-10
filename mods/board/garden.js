@@ -1,36 +1,29 @@
-// 고양이 정원의 순수 로직: 상태 저장소, 상태→구역 매핑, 구역 배치, 고양이 목표 좌표(네이티브 트랜지션이 따라감),
-// 배경 고양이 길. herdr/gpui를 import하지 않으므로 node:test로 그대로 검사할 수 있습니다
-// (tests/garden.test.mjs). 그리기는 garden-view.js가 맡습니다.
-import { FRAME, AGENT_COATS, CELL, wanderRow } from "./cat-sprites.js";
+// 고양이 정원의 순수 로직: 상태 저장소, 스페이스별 정원 칸(plot) 배치, 칸 안 고양이 자리(목표 좌표 —
+// 네이티브 트랜지션이 따라감), 상태별 자세, 배경 장면(하늘·땅·소품)과 산책 고양이 길.
+// herdr/gpui를 import하지 않으므로 node:test로 그대로 검사할 수 있습니다(tests/garden.test.mjs).
+// 그리기는 garden-view.js가 맡습니다.
+//
+// 구조: Herdr 스페이스 하나 = 정원 칸 하나(이름표 = 스페이스 이름), 그 스페이스의 터미널(agents() 항목) 하나 =
+// 고양이 한 마리. 칸 안은 왼쪽이 "쉼터"(대기·완료 고양이가 방석에서 쉼), 오른쪽이 "잔디밭"(작업 중·승인 대기
+// 고양이가 돌아다님)이라, 상태가 바뀌면 고양이가 칸을 가로질러 걸어갑니다.
+import { AGENT_COATS, CELL } from "./cat-sprites.js";
 
-// 확인된 작업 단계. agents()에는 아직 단계 정보가 없으므로 지금은 항상 null이지만,
-// 에이전트 정보에 phase: "design"|"implement"|"review"|"test"가 생기면 그대로 해당 구역으로 갑니다.
+// 확인된 작업 단계. agents()에는 아직 단계 정보가 없으므로 지금은 항상 null이지만, 에이전트 정보에
+// phase: "design"|"implement"|"review"|"test"가 생기면 상태 문구에 그대로 씁니다(추측은 하지 않음).
 export const PHASES = ["design", "implement", "review", "test"];
 
-// 구역. "unassigned"는 단계가 확인되지 않은 작업 중/승인 대기 에이전트가 머무는 중립 마당,
-// "error"는 실제 에러 신호(status === "error")만 들어가는 구석입니다 — 승인 대기는 넣지 않습니다.
-export const ZONES = [
-  { key: "idle", ko: "대기", en: "Idle" },
-  { key: "design", ko: "설계", en: "Design" },
-  { key: "implement", ko: "구현", en: "Implement" },
-  { key: "review", ko: "리뷰", en: "Review" },
-  { key: "test", ko: "테스트", en: "Test" },
-  { key: "done", ko: "완료", en: "Done" },
-  { key: "unassigned", ko: "단계 미지정", en: "Phase unknown" },
-  { key: "error", ko: "에러/막힘", en: "Error / stuck" },
-];
-export const TOP_ZONES = ["idle", "design", "implement", "review", "test", "done"];
-
-// ---- 상태 저장소: {id, status, phase|null, progress?} ----
+// ---- 상태 저장소: {id, status, phase|null, progress?, space} ----
 
 const clampProgress = v => Math.max(0, Math.min(100, Math.round(v)));
 // agents()의 한 항목을 저장소 항목으로. 확인되지 않은 값은 추측하지 않고 버립니다.
+// space(스페이스 id)는 어느 정원 칸에 그릴지 정하는 추가 필드입니다.
 export function toEntry(agent) {
   const entry = { id: agent.address, status: agent.status ?? null, phase: PHASES.includes(agent.phase) ? agent.phase : null };
   if (typeof agent.progress === "number" && Number.isFinite(agent.progress)) entry.progress = clampProgress(agent.progress);
+  entry.space = agent.space ?? null;
   return entry;
 }
-const sameEntry = (a, b) => a.status === b.status && a.phase === b.phase && a.progress === b.progress;
+const sameEntry = (a, b) => a.status === b.status && a.phase === b.phase && a.progress === b.progress && a.space === b.space;
 
 export function createStore() { return { entries: new Map(), order: [] }; }
 // 최신 목록으로 저장소를 갱신하고 무엇이 바뀌었는지 돌려줍니다. 마지막 호출이 항상 이깁니다.
@@ -47,19 +40,25 @@ export function applyAgents(store, list) {
   return { changed, added, removed };
 }
 
-// ---- 상태 → 구역 ----
+// ---- 상태 → 자리·자세·문구(확인된 신호만) ----
 
-export function zoneFor(entry) {
+// 쉼터(rest): 대기·완료. 잔디밭(lawn): 작업 중·승인 대기·에러·모르는 상태.
+export const sideOf = entry => (entry?.status === "idle" || entry?.status === "done" ? "rest" : "lawn");
+// 자세: 대기 → 잠, 완료 → 기쁨(+깃발), 승인 대기 → 놀람(+'! 승인 대기' 말풍선), 작업 중 → 걷기,
+// 에러 → 놀람(+에러 표시; 지금 데이터에는 에러 신호가 없음), 그 밖(모름) → 앉기.
+export function poseOf(entry) {
   switch (entry?.status) {
-    case "error": return "error";            // 실제 에러 신호만
-    case "done": return "done";
-    case "idle": return "idle";
-    case "working":
-    case "blocked": return entry.phase && PHASES.includes(entry.phase) ? entry.phase : "unassigned";
-    default: return "unassigned";
+    case "idle": return "sleep";
+    case "done": return "happy";
+    case "blocked": return "alert";
+    case "working": return "walk";
+    case "error": return "alert";
+    default: return "sit";
   }
 }
 export const needsApproval = entry => entry?.status === "blocked";
+// 에러 표시는 실제 에러 신호(status === "error")에만. 승인 대기는 에러가 아닙니다.
+export const hasError = entry => entry?.status === "error";
 // 진행률: 에이전트가 직접 알려준 값, 아니면 완료(=100)만 확정값. 나머지는 모름(null).
 export function progressOf(entry) {
   if (typeof entry?.progress === "number") return entry.progress;
@@ -74,127 +73,184 @@ export function statusText(entry) {
     case "working": return phase ? [`작업 중 · ${phase[0]}`, `Working · ${phase[1]}`] : ["작업 중 · 단계 미지정", "Working · phase unknown"];
     case "blocked": return phase ? [`승인 대기 · ${phase[0]}`, `Needs approval · ${phase[1]}`] : ["승인 대기 · 단계 미지정", "Needs approval · phase unknown"];
     case "done": return ["완료", "Done"];
-    case "idle": return ["대기", "Idle"];
+    case "idle": return ["대기 · 쉬는 중", "Idle · resting"];
     case "error": return ["에러", "Error"];
     default: return ["상태 모름", "Unknown status"];
   }
 }
 
-// ---- 배치 ----
+// ---- 스페이스 → 정원 칸 ----
 
-export const PAD = 6, GAP = 6, HEADER = 18;
-export const CAT_W = 72, CAT_H = 66;   // 고양이 한 칸: 스프라이트(32) + 이름표 + 상태 + 진행 막대
-// 이보다 많으면 정원 대신 간단한 목록(움직임 없음, 앞쪽 COMPACT_MAX_ROWS줄만)으로 보여 줍니다.
-export const GARDEN_MAX_CATS = 40, COMPACT_MAX_ROWS = 100;
-
-// 고양이 칸 크기 단계. 한 구역에 고양이가 많으면 들어갈 때까지 작은 칸을 씁니다(구역 안에서는 모두 같은 크기).
-// - full:    스프라이트 + 이름표 + 상태 + 진행 막대
-// - compact: 스프라이트 + 짧은 이름표 + 진행 막대(상태는 툴팁)
-// - mini:    스프라이트 + 진행 막대(이름·상태는 툴팁) — 스프라이트(32px)보다 작아지지 않아 한 마리씩 누를 수 있습니다.
-export const TIERS = [
-  { key: "full", w: CAT_W, h: CAT_H },
-  { key: "compact", w: 48, h: 50 },
-  { key: "mini", w: 36, h: 35 },
-];
-export const MINI = TIERS[TIERS.length - 1];
-
-// 구역 안 고양이 칸 격자. 고양이 한 칸이 통째로 들어가는 줄·칸만 셉니다.
-// 위는 구역 이름 줄 + '! 승인 대기' 말풍선 자리, 양옆 4px, 아래 2px를 비웁니다.
-export const BUBBLE_LANE = 8, SLOT_INSET = 4, SLOT_BOTTOM = 2;
-export function zoneGrid(rect, tier = TIERS[0]) {
-  const aw = rect.w - 2 * SLOT_INSET, ah = rect.h - HEADER - BUBBLE_LANE - SLOT_BOTTOM;
-  const cols = Math.max(0, Math.floor(aw / tier.w)), rows = Math.max(0, Math.floor(ah / tier.h));
-  return { aw, ah, cols, rows, capacity: cols * rows };
-}
-// n마리가 들어가는 가장 큰 칸, 가장 작은 칸으로도 안 되면 null
-export const tierFor = (rect, n) => TIERS.find(t => zoneGrid(rect, t).capacity >= n) ?? null;
-
-// 빈 구역도 이름과 기본 고양이 한 마리가 들어가는 폭은 남깁니다.
-export const MIN_ZONE_W = CAT_W + 2 * SLOT_INSET;
-// 높이 h인 구역에 가장 작은 칸으로 n마리를 넣는 데 필요한 폭
-function widthFor(n, h) {
-  const rows = zoneGrid({ w: Infinity, h }, MINI).rows;
-  if (!n) return MIN_ZONE_W;
-  if (rows < 1) return Infinity;
-  return Math.max(MIN_ZONE_W, Math.ceil(n / rows) * MINI.w + 2 * SLOT_INSET);
-}
-// 한 줄(위 줄 또는 아래 줄)의 구역 폭. 기본 폭으로 다 들어가면 그대로(구역이 움직이지 않음),
-// 아니면 각 구역에 필요한 폭을 먼저 주고 남는 폭을 고르게 나눕니다. 그래도 모자라면 null.
-function rowWidths(keys, base, total, h, counts) {
-  const n = k => counts?.get(k) ?? 0;
-  if (keys.every((k, i) => !n(k) || tierFor({ w: base[i], h }, n(k)))) return base;
-  const need = keys.map(k => widthFor(n(k), h)), sum = need.reduce((a, b) => a + b, 0);
-  if (sum > total) return null;
-  const extra = (total - sum) / keys.length;
-  return need.map(w => w + extra);
+// spaces() 순서대로 정원 칸을 만들고, spaces()에 없는 스페이스의 에이전트가 있으면(예: 원격) 그 이름으로 뒤에 붙입니다.
+// 돌려주는 값: [{key: 스페이스 id, name}]
+export function gardenSpaces(spaces, agents) {
+  const out = (spaces ?? []).map(s => ({ key: s.id, name: s.name }));
+  const seen = new Set(out.map(s => s.key));
+  for (const a of agents ?? []) {
+    const key = a.space ?? null;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, name: a.space_name ?? String(key ?? "?") });
+  }
+  return out;
 }
 
-// 위 줄: 대기·설계·구현·리뷰·테스트·완료, 아래 줄: 단계 미지정 마당 + 에러/막힘 구석.
-// counts(구역 → 고양이 수)를 주면 붐비는 구역을 넓히고, 어떻게 해도 안 들어가면 null을 돌려줍니다.
-export function zoneRects(width, height, counts = null) {
-  const innerW = Math.max(0, width - 2 * PAD), innerH = Math.max(0, height - 2 * PAD - GAP);
-  const topH = Math.round(innerH * 0.56), bottomH = innerH - topH;
-  const topTotal = innerW - GAP * (TOP_ZONES.length - 1), colW = topTotal / TOP_ZONES.length;
-  const errW = Math.max(colW, Math.round(innerW * 0.2)), lawnW = innerW - errW - GAP;
-  const top = rowWidths(TOP_ZONES, TOP_ZONES.map(() => colW), topTotal, topH, counts);
-  const bottom = rowWidths(["unassigned", "error"], [lawnW, errW], innerW - GAP, bottomH, counts);
-  if (!top || !bottom) return null;
-  const rects = {};
-  let x = PAD;
-  TOP_ZONES.forEach((key, i) => { rects[key] = { x, y: PAD, w: top[i], h: topH }; x += top[i] + GAP; });
-  const y = PAD + topH + GAP;
-  rects.unassigned = { x: PAD, y, w: bottom[0], h: bottomH };
-  rects.error = { x: PAD + bottom[0] + GAP, y, w: bottom[1], h: bottomH };
-  return rects;
-}
-
-// 구역 → 고양이 수
-export function zoneCounts(store) {
-  const counts = new Map();
+// 칸별 고양이 목록(쉼터·잔디밭, 저장소 순서 = Herdr의 스페이스·탭·패널 순서)
+export function groupBySpace(store, spaceList) {
+  const groups = spaceList.map(s => ({ ...s, rest: [], lawn: [] }));
+  const byKey = new Map(groups.map(g => [g.key, g]));
   for (const id of store.order) {
     const entry = store.entries.get(id);
     if (!entry) continue;
-    const zone = zoneFor(entry);
-    counts.set(zone, (counts.get(zone) ?? 0) + 1);
+    let g = byKey.get(entry.space);
+    if (!g) { g = { key: entry.space, name: String(entry.space ?? "?"), rest: [], lawn: [] }; groups.push(g); byKey.set(g.key, g); }
+    g[sideOf(entry)].push(entry);
   }
-  return counts;
+  return groups;
 }
 
-// 구역 안 i번째(전체 n마리) 고양이 칸: 왼쪽 위 좌표와 칸 크기. n마리가 들어가는 가장 큰 칸(tierFor)을
-// 쓰고, 칸끼리 겹치지 않는 격자이며, 한 줄에 다 들어가면 가운데 정렬합니다. 가장 작은 칸으로도
-// 안 들어가는 n은 정원으로 그리지 않으므로(fallbackReason) 그때의 좌표는 마지막 칸에 붙여 둘 뿐입니다.
-export function slotPoint(rect, i, n) {
-  const tier = tierFor(rect, n) ?? MINI;
-  const { aw, cols: c, rows: r } = zoneGrid(rect, tier), cols = Math.max(1, c), rows = Math.max(1, r);
-  const used = Math.min(n, cols), offX = Math.max(0, (aw - used * tier.w) / 2);
-  const col = Math.min(i, cols * rows - 1) % cols, row = Math.min(Math.floor(i / cols), rows - 1);
-  return { x: Math.round(rect.x + SLOT_INSET + offX + col * tier.w), y: Math.round(rect.y + HEADER + BUBBLE_LANE + row * tier.h),
-    w: tier.w, h: tier.h, tier: tier.key };
+// ---- 배치 ----
+//
+// 정원 필드(board-cards 블록에서 툴바를 뺀 영역) 위에서 아래로: 하늘(SKY_H, 해·구름·언덕·나무·울타리) →
+// 잔디(정원 칸들) → 땅(GROUND_H, 흙길·소품·산책 고양이). 정원 칸은 잔디 영역 안에만 놓입니다.
+export const SKY_H = 40, GROUND_H = 30, PAD = 6, GAP = 6, LAWN_TOP = 4, LAWN_BOTTOM = 2;
+export const PLOT_HEADER = 20, SLOT_INSET = 4, SLOT_BOTTOM = 4;
+// 에이전트가 이보다 많으면 정원 대신 간단한 목록(움직임 없음, 앞쪽 COMPACT_MAX_ROWS줄만)으로 보여 줍니다.
+export const GARDEN_MAX_CATS = 40, COMPACT_MAX_ROWS = 100;
+
+// 고양이 칸 크기 단계. 칸이 붐비면 그 칸만 작은 단계를 씁니다(한 칸 안에서는 모두 같은 크기).
+// 모든 단계에 말풍선 줄(lane)이 있어 '! 승인 대기' 전체 글자가 고양이 칸 안에 들어갑니다(bubbleSize).
+// - full:    말풍선 줄(12) + 스프라이트(40) + 이름표(13) + 상태 문구(9) + 진행 막대(1+3)
+// - compact: 말풍선 줄 + 스프라이트(30) + 짧은 이름표 + 진행 막대(상태는 툴팁)
+// - mini:    말풍선 줄 + 스프라이트(30) + 진행 막대(이름·상태는 툴팁)
+export const TIERS = [
+  { key: "full", w: 80, h: 78, lane: 12, sprite: CELL, bubbleSize: 8.5 },
+  { key: "compact", w: 56, h: 58, lane: 11, sprite: CELL * 0.75, bubbleSize: 7 },
+  { key: "mini", w: 46, h: 46, lane: 11, sprite: CELL * 0.75, bubbleSize: 7 },
+];
+export const FULL = TIERS[0], MINI = TIERS[TIERS.length - 1];
+// 빈 칸도 이름표와 "빈 자리" 안내가 들어가는 폭
+export const MIN_PLOT_W = 104;
+// 칸 한 줄의 최소 높이(가장 작은 고양이 한 줄)
+export const MIN_PLOT_H = PLOT_HEADER + MINI.h + SLOT_BOTTOM;
+// 이보다 좁거나 낮으면(기본 크기 고양이 한 줄이 안 들어가면) 간단한 목록
+export const NARROW_W = 420;
+export const MIN_FIELD_H = SKY_H + GROUND_H + LAWN_TOP + LAWN_BOTTOM + PLOT_HEADER + FULL.h + SLOT_BOTTOM;
+
+// 잔디 영역(정원 칸들이 놓이는 곳)
+export function lawnArea(width, height) {
+  return { x: PAD, y: SKY_H + LAWN_TOP, w: Math.max(0, width - 2 * PAD), h: Math.max(0, height - SKY_H - GROUND_H - LAWN_TOP - LAWN_BOTTOM) };
 }
 
-// 좁은 창: 기본 고양이 한 마리도 통째로 들어가지 않는 구역이 하나라도 있으면(같은 폭 구역으로 계산).
-export const isNarrow = size => !size || Object.values(zoneRects(size.width, size.height)).some(r => zoneGrid(r).capacity < 1);
+// 칸 크기(w×h)에서 tier 고양이 칸 격자: 줄 수·열 수
+export function plotGrid(w, h, tier) {
+  return { rows: Math.max(0, Math.floor((h - PLOT_HEADER - SLOT_BOTTOM) / tier.h)), cols: Math.max(0, Math.floor((w - 2 * SLOT_INSET) / tier.w)) };
+}
+// 쉼터는 왼쪽부터, 잔디밭은 오른쪽부터 열을 채우므로 필요한 열 = 쉼터 열 + 잔디밭 열.
+// 칸 폭과 고양이 크기는 "고양이 수"만으로 정합니다: n마리가 쉼터·잔디밭에 어떻게 나뉘어도 들어가는 열 수(가장 나쁜 경우).
+// 그래서 상태가 바뀌어도(쉼터 ↔ 잔디밭) 칸 폭·고양이 크기는 그대로이고, 그 칸의 고양이만 걸어갑니다.
+export function colsWorst(n, rows) {
+  let worst = 0;
+  for (let a = 0; a <= n; a++) worst = Math.max(worst, Math.ceil(a / rows) + Math.ceil((n - a) / rows));
+  return worst;
+}
+const colsNeeded = (group, rows) => colsWorst(group.rest.length + group.lawn.length, rows);
+export function fitsTier(group, w, h, tier) {
+  const { rows, cols } = plotGrid(w, h, tier);
+  return rows >= 1 && colsNeeded(group, rows) <= cols;
+}
+// w×h 칸에 이 고양이들이 들어가는 가장 큰 단계, 없으면 null
+export const tierFor = (group, w, h) => TIERS.find(t => fitsTier(group, w, h, t)) ?? null;
+// tier로 고양이를 다 넣는 데 필요한 칸 폭
+function needWidth(group, tier, h) {
+  const { rows } = plotGrid(Infinity, h, tier);
+  if (rows < 1) return Infinity;
+  return Math.max(MIN_PLOT_W, colsNeeded(group, rows) * tier.w + 2 * SLOT_INSET);
+}
 
-// 정원 대신 목록으로 보여 줄 이유: "narrow"(구역이 고양이보다 작음), "many"(GARDEN_MAX_CATS 초과),
-// "crowded"(가장 작은 칸·넓힌 구역으로도 어떤 구역에 다 못 넣음), 정원을 그려도 되면 null.
-export function fallbackReason(size, store) {
+// 한 줄에 놓을 칸들의 폭. 모두 기본(full) 크기로 같은 폭에 들어가면 같은 폭(칸이 움직이지 않음).
+// 아니면 고양이가 가장 많은 칸부터 한 단계씩 작은 고양이로 바꾸며 필요한 폭을 맞추고, 남는 폭은 고르게 나눕니다.
+// 가장 작은 고양이로도 안 되면 null.
+function rowWidths(groups, total, h) {
+  if (!groups.length) return [];
+  const equal = total / groups.length;
+  if (equal >= MIN_PLOT_W && groups.every(g => fitsTier(g, equal, h, FULL))) return groups.map(() => equal);
+  const level = groups.map(() => 0), need = i => needWidth(groups[i], TIERS[level[i]], h);
+  for (;;) {
+    const widths = groups.map((_g, i) => need(i)), sum = widths.reduce((a, b) => a + b, 0);
+    if (sum <= total) {
+      if (widths.every(w => w <= equal)) return groups.map(() => equal);
+      const extra = (total - sum) / groups.length;
+      return widths.map(w => w + extra);
+    }
+    let pick = -1;
+    const cats = i => groups[i].rest.length + groups[i].lawn.length;
+    groups.forEach((_g, i) => {
+      if (level[i] >= TIERS.length - 1) return;
+      if (pick < 0 || cats(i) > cats(pick) || (cats(i) === cats(pick) && widths[i] > widths[pick])) pick = i;
+    });
+    if (pick < 0) return null;
+    level[pick]++;
+  }
+}
+
+// 정원 칸 배치: 먼저 한 줄에 모두, 안 되면 두 줄·세 줄…(줄마다 칸 수를 고르게). 어떻게 해도 안 되면 null.
+// 돌려주는 값: [{key, name, x, y, w, h, tier, rest, lawn}]
+export function layoutPlots(width, height, groups) {
+  const area = lawnArea(width, height);
+  if (!groups.length) return [];
+  for (let rows = 1; rows <= groups.length; rows++) {
+    const rowH = (area.h - GAP * (rows - 1)) / rows;
+    if (rowH < MIN_PLOT_H) break;
+    const per = Math.ceil(groups.length / rows), plots = [];
+    let ok = true;
+    for (let r = 0; r < rows && ok; r++) {
+      const chunk = groups.slice(r * per, (r + 1) * per);
+      if (!chunk.length) continue;
+      const widths = rowWidths(chunk, area.w - GAP * (chunk.length - 1), rowH);
+      if (!widths) { ok = false; break; }
+      let x = area.x;
+      const y = area.y + r * (rowH + GAP);
+      chunk.forEach((g, i) => {
+        const w = widths[i];
+        plots.push({ ...g, x, y, w, h: rowH, tier: (tierFor(g, w, rowH) ?? MINI).key });
+        x += w + GAP;
+      });
+    }
+    if (ok) return plots;
+  }
+  return null;
+}
+
+const tierByKey = key => TIERS.find(t => t.key === key) ?? MINI;
+// 칸 안 고양이 자리: 쉼터 i번째는 왼쪽부터 열 단위(위→아래), 잔디밭 j번째는 오른쪽부터.
+// 돌려주는 값: {x, y, w, h, tier}
+export function slotIn(plot, side, i) {
+  const tier = tierByKey(plot.tier), { rows: r } = plotGrid(plot.w, plot.h, tier), rows = Math.max(1, r);
+  const col = Math.floor(i / rows), row = i % rows;
+  const x = side === "rest" ? plot.x + SLOT_INSET + col * tier.w : plot.x + plot.w - SLOT_INSET - (col + 1) * tier.w;
+  return { x: Math.round(x), y: Math.round(plot.y + PLOT_HEADER + row * tier.h), w: tier.w, h: tier.h, tier: tier.key };
+}
+
+// 정원 대신 목록으로 보여 줄 이유: "narrow"(창이 좁거나 낮아 기본 고양이 한 줄이 안 들어감),
+// "many"(GARDEN_MAX_CATS 초과), "crowded"(작은 고양이·넓힌 칸·여러 줄로도 다 못 넣음), 정원을 그려도 되면 null.
+export const isNarrow = size => !size || size.width < NARROW_W || size.height < MIN_FIELD_H;
+export function fallbackReason(size, store, spaceList = []) {
   if (isNarrow(size)) return "narrow";
   if (store.order.length > GARDEN_MAX_CATS) return "many";
-  return zoneRects(size.width, size.height, zoneCounts(store)) ? null : "crowded";
+  return layoutPlots(size.width, size.height, groupBySpace(store, spaceList)) ? null : "crowded";
 }
 
 // ---- 정원(고양이들) ----
 //
 // 움직임은 Herdr의 네이티브 모션이 맡습니다. 여기서는 "어디로 가야 하는지"(목표 좌표)와
 // "지금 걷는 중으로 보여야 하는지"(walkUntil)만 계산합니다. 프레임마다 위치를 계산하지 않습니다.
-// - 에이전트 고양이: 목표가 바뀌면 화면 요소의 left/top이 새 값이 되고,
-//   .transition("left"/"top", WALK_MS)이 GPUI 안에서 그 사이를 이어 줍니다. 걷는 도중에 또 바뀌면
-//   네이티브 트랜지션이 지금 위치에서 새 목표로 다시 향하므로 항상 마지막 상태가 이깁니다.
-// - 배경 고양이: wanderPaths()가 정한 길을 .loop("left")로 왕복합니다(스크립트 개입 없음).
+// 목표가 바뀌면 화면 요소의 left/top이 새 값이 되고, .transition("left"/"top", WALK_MS)이 GPUI 안에서 그 사이를
+// 이어 줍니다. 걷는 도중에 또 바뀌면 네이티브 트랜지션이 지금 위치에서 새 목표로 다시 향하므로 항상 마지막 상태가 이깁니다.
 
 // 상태가 바뀐 고양이가 새 자리까지 걷는 시간(네이티브 트랜지션 길이). 1초보다 짧게.
 export const WALK_MS = 700;
-// 걷기 자세를 앉기로 되돌리는 한 번짜리 타이머의 여유
+// 걷기 자세를 도착 자세로 되돌리는 한 번짜리 타이머의 여유
 export const SETTLE_SLACK_MS = 60;
 
 export function hashCode(s) {
@@ -204,55 +260,44 @@ export function hashCode(s) {
 }
 export const coatFor = id => hashCode(String(id)) % AGENT_COATS.length;
 
-export function createGarden() { return { cats: new Map(), size: null, rects: null }; }
+export function createGarden() { return { cats: new Map(), size: null, plots: [] }; }
 
-// 지금 고양이 수에 맞춘 구역(붐비면 넓힘). 다 못 넣으면 같은 폭 구역(그때는 목록으로 보여 줌).
-function layoutRects(g, store) {
-  if (!g.size) return null;
-  const { width, height } = g.size;
-  return zoneRects(width, height, zoneCounts(store)) ?? zoneRects(width, height);
+// 지금 고양이 수에 맞춘 칸 배치. 다 못 넣으면(목록으로 보여 줄 때) 빈 배열.
+function plotsFor(g, store, spaceList) {
+  if (!g.size) return [];
+  return layoutPlots(g.size.width, g.size.height, groupBySpace(store, spaceList)) ?? [];
 }
 
 // 저장소의 최신 상태로 고양이 목표를 다시 정합니다(now: ms 시계).
 // animate=true이고 목표가 바뀌었으면 그 고양이는 now+WALK_MS까지 "걷는 중"입니다.
 // animate=false(움직임 끔·창 숨김·크기 변경)면 걷지 않고 그 자리에 바로 섭니다.
-export function syncGarden(g, store, { now = 0, animate = true } = {}) {
+export function syncGarden(g, store, { now = 0, animate = true, spaces = g.spaces ?? [] } = {}) {
+  g.spaces = spaces;
   for (const id of [...g.cats.keys()]) if (!store.entries.has(id)) g.cats.delete(id);
-  g.rects = layoutRects(g, store);
-  const byZone = new Map();
-  for (const id of store.order) {
-    const entry = store.entries.get(id);
-    if (!entry) continue;
-    const zone = zoneFor(entry);
-    if (!byZone.has(zone)) byZone.set(zone, []);
-    byZone.get(zone).push(entry);
-  }
-  for (const [zone, entries] of byZone) entries.forEach((entry, i) => {
-    const p = g.rects ? slotPoint(g.rects[zone], i, entries.length) : { x: 0, y: 0 };
+  g.plots = plotsFor(g, store, spaces);
+  for (const plot of g.plots) for (const side of ["rest", "lawn"]) plot[side].forEach((entry, i) => {
+    const p = slotIn(plot, side, i);
     let cat = g.cats.get(entry.id);
     if (!cat) {
       // 처음 보는 고양이는 제자리에서 시작합니다(첫 화면에서 우르르 걷지 않게).
-      cat = { id: entry.id, x: p.x, y: p.y, facing: 1, walkUntil: 0, row: coatFor(entry.id) };
+      cat = { id: entry.id, x: p.x, y: p.y, facing: side === "rest" ? -1 : 1, walkUntil: 0, row: coatFor(entry.id) };
       g.cats.set(entry.id, cat);
     } else if (cat.x !== p.x || cat.y !== p.y) {
-      if (animate) {
-        if (p.x !== cat.x) cat.facing = p.x < cat.x ? -1 : 1;
-        cat.walkUntil = now + WALK_MS;
-      } else cat.walkUntil = 0;
+      if (p.x !== cat.x) cat.facing = p.x < cat.x ? -1 : 1;
+      cat.walkUntil = animate ? now + WALK_MS : 0;
       cat.x = p.x; cat.y = p.y;
     }
-    cat.entry = entry; cat.zone = zone;
-    cat.w = p.w ?? CAT_W; cat.h = p.h ?? CAT_H; cat.tier = p.tier ?? "full";
+    cat.entry = entry; cat.space = plot.key; cat.side = side;
+    cat.w = p.w; cat.h = p.h; cat.tier = p.tier;
   });
   return g;
 }
 
-// 크기가 바뀌면 구역을 다시 계산하고 고양이를 새 자리에 바로 세웁니다(크기 변경은 걷지 않음).
-export function resizeGarden(g, width, height, store) {
+// 크기가 바뀌면 칸을 다시 계산하고 고양이를 새 자리에 바로 세웁니다(크기 변경은 걷지 않음).
+export function resizeGarden(g, width, height, store, spaces) {
   if (g.size && g.size.width === width && g.size.height === height) return false;
   g.size = { width, height };
-  g.rects = zoneRects(width, height);
-  if (store) syncGarden(g, store, { animate: false });
+  if (store) syncGarden(g, store, { animate: false, spaces: spaces ?? g.spaces ?? [] });
   return true;
 }
 
@@ -266,39 +311,54 @@ export function settleDelay(g, now) {
 // 움직임을 끄면 걷던 고양이를 모두 그 자리에 세웁니다.
 export function settleGarden(g) { for (const cat of g.cats.values()) cat.walkUntil = 0; }
 
-// 지금 그릴 스프라이트 열: 걷는 중이면 걷기 프레임, 대기 중이면 잠자기, 그 밖엔 앉기.
-// (걷기 두 프레임을 번갈아 그리는 건 네이티브로 할 수 없어 한 프레임 + 위아래 흔들기 loop로 대신합니다.)
-export function frameOf(cat, now) {
-  const left = cat.facing < 0;
-  if (isWalking(cat, now)) return left ? FRAME.walk1L : FRAME.walk1R;
-  if (cat.entry?.status === "idle") return left ? FRAME.sleepL : FRAME.sleepR;
-  return left ? FRAME.sitL : FRAME.sitR;
+// 지금 보여 줄 자세: 걷는 중(자리 이동)이면 "walk", 아니면 상태 자세(poseOf).
+export const currentPose = (cat, now) => (isWalking(cat, now) ? "walk" : poseOf(cat.entry));
+
+// ---- 배경 장면 ----
+//
+// 하늘: 해(왼쪽), 구름 셋(천천히 좌우로 떠다님 — 네이티브 loop), 먼 언덕, 나무 둘, 흰 울타리, 울타리 앞 덤불 둘.
+// 땅: 흙길 타일, 소품(자전거·우체통·연못·물뿌리개·화분), 그 사이 빈 길을 산책 고양이가 왕복합니다.
+// 산책 고양이는 땅 줄에만 있어 정원 칸(에이전트 고양이)과 겹치지 않습니다.
+export function skyLayout(width) {
+  return {
+    sun: { x: 14, y: 3 },
+    clouds: [
+      { name: "cloud", x: Math.round(width * 0.2), y: 3, drift: 26, period: 14000 },
+      { name: "cloudS", x: Math.round(width * 0.52), y: 9, drift: 34, period: 18000 },
+      { name: "cloud", x: Math.round(width * 0.78), y: 5, drift: 22, period: 16000 },
+    ].filter(c => c.x + 60 < width),
+    trees: [Math.round(width * 0.36), Math.round(width * 0.66)].filter(x => x + 30 < width),
+    bushes: [Math.round(width * 0.5), Math.round(width * 0.88)].filter(x => x + 34 < width),
+  };
 }
 
-// ---- 배경 고양이 ----
-//
-// 정원 크기만으로 정해지는 왕복 길. 화면에서는 .loop("left", {from, to, period})로 네이티브 왕복합니다.
-// loop는 앞뒤가 대칭인 왕복이라 돌아올 때 방향을 바꿀 방법(반전 프레임으로 갈아 끼우기)이 없습니다.
-// 그래서 배경 고양이는 "오른쪽을 보고 걷는" 한 프레임으로 천천히 오가며, 흐리게(장식) 그립니다.
-export const WANDERERS = 3, WANDER_SPEED = 24; // px/s
-// 잔디밭(단계 미지정 마당) 바닥 줄에서 에이전트 고양이(이름표·막대 포함)와 오른쪽 아래 장식을 피한
-// 빈 구간마다 한 마리씩, 긴 구간부터 n마리까지. cats: 지금 잔디밭에 있는 에이전트 고양이 좌표들.
-export function wanderPaths(rects, cats = [], n = WANDERERS) {
-  const lawn = rects?.unassigned;
-  if (!lawn || lawn.h < HEADER + CELL + 4) return [];
-  const y = lawn.y + lawn.h - CELL - 2;
-  const lo = lawn.x + 8, hi = lawn.x + lawn.w - CELL - 10; // 오른쪽 아래 장식 자리 비우기
-  const blocked = cats.filter(c => c.y + (c.h ?? CAT_H) > y && c.y < y + CELL)
-    .map(c => [c.x - 6, c.x + (c.w ?? CAT_W) + 6]).sort((p, q) => p[0] - q[0]);
+// 소품 이름과 표시 크기(prop 픽셀 × 2)는 garden-sprites.js의 PROPS를 따릅니다. 여기서는 자리(x)만.
+export const GROUND_PROPS = [
+  { name: "bicycle", at: 0, dx: 10 },
+  { name: "mailbox", at: 0.27 },
+  { name: "pond", at: 0.47 },
+  { name: "can", at: 0.68 },
+  { name: "pot", at: 1, dx: -34 },
+];
+export const WANDERERS = 3, WANDER_SPEED = 22, WANDER_SIZE = CELL * 0.75; // px/s, 산책 고양이 표시 크기
+// propW(name) → 소품 표시 폭. 소품 사이 빈 구간마다 한 마리씩, 긴 구간부터 n마리까지 왕복 길.
+export function groundLayout(width, height, propW, n = WANDERERS) {
+  const top = height - GROUND_H;
+  const props = GROUND_PROPS.map(p => {
+    const w = propW(p.name);
+    const x = Math.round(p.at === 1 ? width + p.dx : p.at === 0 ? p.dx : width * p.at - w / 2);
+    return { name: p.name, x, w };
+  }).filter(p => p.x >= 0 && p.x + p.w <= width).sort((a, b) => a.x - b.x);
   const free = [];
-  let start = lo;
-  for (const [b0, b1] of blocked) { if (b0 > start) free.push([start, b0]); start = Math.max(start, b1); }
-  if (hi > start) free.push([start, hi]);
-  return free.map(([s, e]) => [Math.round(s), Math.round(Math.min(e, hi) - CELL)])
-    .filter(([from, to]) => to - from >= CELL * 1.5)
+  let start = 4;
+  for (const p of props) { if (p.x - 4 > start) free.push([start, p.x - 4]); start = Math.max(start, p.x + p.w + 4); }
+  if (width - 4 > start) free.push([start, width - 4]);
+  const paths = free.map(([s, e]) => [Math.round(s), Math.round(e - WANDER_SIZE)])
+    .filter(([from, to]) => to - from >= WANDER_SIZE)
     .sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]) || p[0] - q[0])
     .slice(0, n)
     .sort((p, q) => p[0] - q[0])
-    .map(([from, to], i) => ({ id: `wander-${i}`, row: wanderRow(i), y, from, to,
-      period: Math.max(4000, Math.round(2 * (to - from) / WANDER_SPEED * 1000)) }));
+    .map(([from, to], i) => ({ id: `wander-${i}`, y: top, from, to, size: WANDER_SIZE,
+      period: Math.max(5000, Math.round(2 * (to - from) / WANDER_SPEED * 1000)) }));
+  return { top, props, paths };
 }

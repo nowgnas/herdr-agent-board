@@ -284,7 +284,7 @@ export default class Board extends View {
     const order = columns.flatMap(s => list.filter(a => a.status === s.key).map(a => a.address));
     const orderKey = order.join("\n");
     if (orderKey !== this.agentOrder) { this.agentOrder = orderKey; setAgentOrder(order); }
-    if (cardsView() === "garden") return this.garden.render(cx, list, tabLabel);
+    if (cardsView() === "garden") return this.garden.render(cx, list, tabLabel, allSpaces);
     this.garden.stop();
     const q = this.filterText.trim().toLowerCase();
     const filtered = list.filter(a => {
