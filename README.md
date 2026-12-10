@@ -92,21 +92,38 @@ changes.
 
 ### Cat garden (고양이 정원)
 
-![The cat garden with 10 demo agents at the default panel size: three sleeping cats in 대기 on smaller name-tag slots, two in 완료, five on the 단계 미지정 lawn with two '! 승인 대기' bubbles, and an empty 에러/막힘 corner](docs/screenshots/cat-garden.png)
+![The cat garden with demo agents in several spaces: one garden plot per space with a name chip, a cat per terminal — sleeping, walking with '작업 중 · 단계 미지정', happy with a flag, and '! 승인 대기' bubbles — under a pixel sky with a fence and a ground strip of props](docs/screenshots/cat-garden.png)
 
 The agent area opens as a pixel-art garden; the **고양이 정원 / 칸반** toggle
-switches back to the kanban. Each agent is a cat with a name tag and a
-progress bar. When its status changes, the cat walks to the matching zone
-with a native GPUI `transition()`. Herdr has no per-frame redraw timer, and
-it pauses while the window is hidden. There is no phase information yet, so
-working cats wait on the 단계 미지정 lawn ('작업 중 · 단계 미지정'). Cats
-needing approval get a '! 승인 대기' bubble, and 에러/막힘 only takes real
-error signals. Click a cat to jump to its terminal. A crowded zone switches
-to smaller cat slots (name and status move to the tooltip). If they still
-don't fit, that zone widens. At the default panel size, up to 40 agents fit
-in the garden, even when they are all in one zone. **움직임 켬/끔** turns
-the motion off. Captured from a real Herdr window (Xvfb, demo agents). See
-`mods/board/NOTES-garden.md`.
+switches back to the kanban. Each Herdr space is one garden plot with a name
+chip (space name and cat count), and each terminal in that space is one cat
+with a name tag and a progress bar. A space with no agents shows an empty
+plot with a little sign. The pose shows the status, using only signals
+Herdr actually reports:
+
+| Status | Cat |
+| --- | --- |
+| idle | curled up asleep on a cushion, with a floating "z Z" |
+| working | walking on the lawn, '작업 중 · 단계 미지정' (no phase is guessed) |
+| done | sitting happily with a small flag |
+| blocked | alert, with a '! 승인 대기' bubble at every cat size |
+
+Each plot has a resting side (left: idle and done cats) and a lawn (right:
+working and blocked cats). When a status changes, the cat walks across its
+plot with a native GPUI `transition()` (under 1 s; the latest status wins).
+There is no per-frame redraw timer, and motion pauses while the window is
+hidden. An error mark appears only for a real error signal, and Herdr has
+none today. Click a cat to jump to its terminal.
+
+A crowded space switches to smaller cat slots (the status, and in the
+smallest slots the name, move to the tooltip). If they still don't fit, that plot widens, and many spaces wrap to
+a second row. At the default panel size, up to 40 agents fit in the garden,
+even when they are all in one space. Only a too-narrow window, more than 40
+agents, or a layout that can't fit falls back to a simple clickable list.
+Wandering cats stay on the ground strip and never cover agent cats.
+**움직임 켬/끔** turns the motion off. Screenshots come from a real Herdr
+window (Xvfb, demo agents). All art is drawn for this repo; see
+`mods/board/ASSETS.md` and `mods/board/NOTES-garden.md`.
 
 ### Picker
 
