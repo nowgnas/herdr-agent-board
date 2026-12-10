@@ -1,200 +1,105 @@
 # herdr-agent-board
 
-A custom **"board"** layout for [Herdr](https://herdr.dev) — a kanban-style
-view of every agent terminal (Claude Code, Codex, ...) across all your
-spaces, plus a set of small panels for day-to-day review work: what
-changed, what it costs, and where to open it next.
+A custom **"board"** layout and companion mods for [Herdr](https://herdr.dev) — an overview of every agent terminal (Claude Code, Codex, ...) across all your spaces, paired with live workspace tabs and day-to-day review panels for changed files, diffs, commits, search, usage/cost, and today's todo.
 
 ![preview](mods/board/preview.svg)
 
-## What it looks like
+## Contents
 
-![The board layout: agent columns, a live terminal, a diff of src/auth.js, changed files, the file tree, recent commits, skill cost, and today's todo](docs/screenshots/board.png)
-
-Spaces and the skill/cost panel sit on the left; the kanban, path tabs,
-live terminal and diff take the center; changed files, the file tree,
-recent commits and today's todo sit on the right. The screenshot is a
-filled demo workspace (`demo-app` / `docs-site`) — a few agent sessions,
-uncommitted changes, and a short commit history — not a production
-machine.
-
-```
-┌─ Spaces & tabs ─┬──────────── Agent board ─────────────┬─ Files ──────┐
-│                 │ Needs you │ Working │ Done │ Idle     │ Changed     │
-│  space list     │  (filter bar: text / status / branch) │ files       │
-│                 ├───────────────────────────────────────┤             │
-│  스킬·하네스     │   path tabs (⌘1-9)                    │ file tree   │
-│  사용량 + 비용   │   live terminal / diff preview         │             │
-│                 │                                        │ recent      │
-│                 │                                        │ commits     │
-└─────────────────┴────────────────────────────────────────┴─────────────┘
-```
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Installing](#installing)
+- [Usage](#usage)
+- [Layout and mods](#layout-and-mods)
+- [Notes](#notes)
 
 ## Features
 
-- **Agent board** — every agent across every space, grouped into
-  Needs you / Working / Done / Idle columns, with a filter bar
-  (free-text search, status toggles, worktree-branch toggles) and a
-  stable per-branch color dot so the same worktree always tags the same
-  way.
-- **Cat garden (고양이 정원)** — the default view of the agent area: a pixel-art garden with one plot per Herdr space and one cat per terminal, whose pose shows its status (asleep = idle, walking = working, flag = done, '! 승인 대기' bubble = needs approval). See [Using the cat garden](#using-the-cat-garden).
-- **Path tabs** — the same tab, across every space on the current
-  machine, as quick-jump pills; `⌘1`-`⌘9` jump straight to the Nth one.
-- **변경된 파일 (Changed files)** — every uncommitted change in the
-  focused repo in one flat list (no digging through the file tree);
-  click a row to see its diff.
-- **Diff viewer** — clicking a changed file renders a real diff (`git
-  diff HEAD`) with colored +/- backgrounds, old/new line numbers, and a
-  lightweight per-language syntax highlighter (comments, strings,
-  numbers, keywords) — not just a flat text dump. A toggle switches
-  between the diff and the full current file.
-- **파일 탐색기 (Files)** — a lazy file tree with git status marks
-  (M/A/D/U) on files *and* on collapsed folders that contain changes,
-  click-to-browser-open for `.html`/`.htm` (with an explicit source-view
-  button too).
-- **최근 커밋 (Recent commits)** — the last 30 commits in the focused
-  repo; expand one to see its changed files, click to preview the
-  current working-tree version.
-- **스킬·하네스 사용량 (Skill/harness usage + cost)** — for both Claude
-  Code and Codex CLI: how many of the last month's sessions used a Skill
-  or Forge, the top skills by call count, and an **estimated dollar
-  cost** for the current project and for the whole account, broken down
-  by engine (Claude Code vs Codex), computed from each session's token
-  usage against published per-model rates.
-- **IDE로 열기 (Open in IDE)** — a header button that opens the current
-  space's folder in IntelliJ IDEA, Rider, Cursor, or VS Code (`open -a`
-  on macOS, the CLI launcher on Windows/Linux).
-- **경로 내 검색 (Find in Path)** — search the focused repo and preview
-  matching lines in a split popup, then jump to the file.
-- **파일로 이동 (Go to File)** — type a path fragment to open a file from the
-  focused repo.
-- **Todo** — today's checklist from a folder of markdown todo files,
-  shown under the commit timeline.
-- **세션 추가** — start a new tab in the current folder, or in a new git
-  worktree.
-- **KO / EN** — a header toggle switches the board chrome between Korean
-  and English.
-- **Worktree-aware** — spaces/tabs that are git worktrees get a color
-  tag derived from their branch name, shared across the sidebar, path
-  tabs, and filter bar.
+**Agent area**
+- **Cat garden (`고양이 정원`)** — default view of the agent area: a pixel-art garden with one plot per Herdr space and one cat per terminal whose pose reflects its reported status (`idle`, `working`, `done`, `blocked`). Click a cat to focus its terminal, or toggle to **칸반**.
+- **Kanban (`칸반`)** — every agent grouped into `Needs you` / `Working` / `Done` / `Idle` columns with a filter bar (free-text search, status toggles, and worktree-branch toggles).
 
+**Code review panels**
+- **변경된 파일 (Changed files)** — flat list of every uncommitted change in the focused repo; click a row to open its diff.
+- **Diff & file preview** — `git diff HEAD` with colored `+/-` rows, old/new line numbers, and lightweight per-language syntax highlighting, plus a **전체 파일 보기 / Diff 보기** toggle (full Markdown files render formatted).
+- **Files (파일 탐색기)** — lazy file tree with `M`/`A`/`D`/`U` git status marks on files and changed-file counts on collapsed folders; clicking `.html`/`.htm` opens in your default browser (with a `</>` source-view button).
+- **최근 커밋 (Recent commits)** — last 30 commits in the focused repo (highlighting commits matching `git config user.email`); expand a commit to list its changed files and click to preview the current working-tree version.
+- **경로 내 검색 (Find in Path)** — repo-wide plain-text search (`rg`, falling back to `git ls-files` + `grep`) with a split context preview and jump to full preview.
+- **파일로 이동 (Go to File)** — fuzzy path-fragment filter across tracked/unignored repo files to open a file in preview.
+
+**Usage & cost**
+- **스킬 · 하네스 (Skills · harness)** — this month's Claude Code and Codex CLI Skill/Forge call ratios, top skills by count, and estimated dollar cost for the current path and account-wide.
+
+**Session & workspace tools**
+- **Path tabs** — tabs in the same working folder across spaces on the current machine, with `⌘1`–`⌘9` quick-jump.
+- **Picker (`Go to…`)** — `⌘P` overlay to jump to spaces, tabs (with agent status), or resume recent Claude/Codex sessions.
+- **세션 추가 (New session / worktree)** — open a new terminal tab in the current folder or create a new git worktree.
+- **IDE로 열기 (Open in IDE)** — header menu opening the current space's folder in IntelliJ IDEA, Rider, Cursor, or VS Code.
+- **Context menu** — right-click a space or tab to rename, open/close tabs, or create/open/remove git worktrees.
+
+**Todo, localization & worktrees**
+- **Todo** — today's markdown checklist (`YYYY/MM/YYYY-MM-DD.md`) under Recent commits, with an optional pixel pet companion (`.pet.json`) that grows as items are checked off.
+- **KO / EN** — header toggle switches board UI labels between Korean (`ko`, default) and English (`en`).
+- **Worktree-aware** — git worktree spaces get a deterministic per-branch color dot shared across the sidebar, path tabs, kanban cards, and filter bar.
 
 ## Screenshots
 
-### Agent board, diff, and side panels
+### Board layout
 
-The main shot above is the everyday view. Click a changed file (or a
-file in a commit) and the center-right pane shows a real `git diff HEAD`
-— colored +/- rows, old/new line numbers, and a light syntax highlighter
-— or toggle **전체 파일 보기** for the current file. The changed-files list is
-a flat view of every uncommitted path; the file tree underneath is lazy
-and marks `M`/`A`/`D`/`U` on files and on collapsed folders that contain
-changes.
+![The board layout: spaces and usage/cost on the left, kanban cards, path tabs, live terminal and src/auth.js diff in the center, and changed files, file tree, recent commits, and today's todo on the right](docs/screenshots/board.png)
 
-### Cat garden (고양이 정원)
+Spaces and skill/cost sit on the left; the header, agent area (`고양이 정원` or `칸반`), path tabs, live terminal, and optional diff/file preview take the center; changed files, the file tree, recent commits, and today's todo sit on the right (toggled via `Files` or `⌘⇧B`). Screenshots use a demo workspace (`demo-app` / `docs-site`).
 
-![The cat garden with demo agents in several spaces: one garden plot per space with a name chip, a cat per terminal — sleeping, walking with '작업 중 · 단계 미지정', happy with a flag, and '! 승인 대기' bubbles — under a pixel sky with a fence and a ground strip of props](docs/screenshots/cat-garden.png)
+```
+┌─ Left sidebar ────┬─────────────── Center workspace ────────────────┬─ Files column ──┐
+│ Spaces & tabs     │ Header: space / Agent board · IDE · Files · KO  │ Changed files   │
+│                   ├─────────────────────────────────────────────────┤                 │
+│ Skills · harness  │ Cat garden (default) / Kanban + filter bar      │ File tree       │
+│ usage + cost      ├─────────────────────────────────────────────────┤                 │
+│                   │ Live workspace · path tabs (⌘1-9)               │ Recent commits  │
+│                   │ Live terminal        │ Diff / file preview      │                 │
+│                   │                      │ (toggleable)             │ Today's todo    │
+└───────────────────┴──────────────────────┴──────────────────────────┴─────────────────┘
+```
 
-The agent area opens as a pixel-art garden; the **고양이 정원 / 칸반** toggle
-in the agent area toolbar switches back to the kanban. Each Herdr space is one garden plot with a name
-chip (space name and cat count), and each terminal in that space is one cat
-with a name tag and a progress bar. A space with no agents shows an empty
-plot with a little sign. The pose shows the status, using only signals
-Herdr actually reports:
+### Cat garden (`고양이 정원`)
 
-| Status | Cat |
-| --- | --- |
-| idle | curled up asleep on a cushion, with a floating "z Z" |
-| working | walking on the lawn, '작업 중 · 단계 미지정' (no phase is guessed) |
-| done | sitting happily with a small flag |
-| blocked | alert, with a '! 승인 대기' bubble at every cat size |
+![The cat garden with demo agents across multiple spaces: sleeping, walking, and '! 승인 대기' alert cats in green space plots, plus an empty plot and a crowded plot using mini slots](docs/screenshots/cat-garden.png)
 
-Each plot has a resting side (left: idle and done cats) and a lawn (right:
-working and blocked cats). When a status changes, the cat walks across its
-plot with a native GPUI `transition()` (under 1 s; the latest status wins).
-There is no per-frame redraw timer, and motion pauses while the window is
-hidden. An error mark appears only for a real error signal, and Herdr has
-none today. Click a cat to jump to its terminal.
+Each Herdr space gets one garden plot (with its name and cat count chip) and each terminal gets one cat with a coat derived from its address. Empty spaces show a `빈 자리 · 고양이 없음` sign; when no spaces exist yet, an empty-garden prompt is shown. Each plot has a resting side on the left (`idle`, `done`) and a lawn on the right (`working`, `blocked`, etc.), and cats walk across the plot using native GPUI `transition()` (~700 ms, latest status wins, no per-frame redraw timer) using only signals Herdr actually reports:
 
-A crowded space switches to smaller cat slots (the status, and in the
-smallest slots the name, move to the tooltip). If they still don't fit, that plot widens, and many spaces wrap to
-a second row. At the default panel size, up to 40 agents fit in the garden,
-even when they are all in one space. Only a too-narrow window, more than 40
-agents, or a layout that can't fit falls back to a simple clickable list.
-Wandering cats stay on the ground strip and never cover agent cats.
-**움직임 켬/끔** turns the motion off. Screenshots come from a real Herdr
-window (Xvfb, demo agents). All art is drawn for this repo; see
-`mods/board/ASSETS.md` and `mods/board/NOTES-garden.md`.
+| Status | Side | Cat pose & indicator |
+| --- | --- | --- |
+| `idle` | rest (left) | curled up asleep on a cushion with floating `z Z` |
+| `done` | rest (left) | sitting happily with a small flag and full progress bar |
+| `working` | lawn (right) | walking (`작업 중 · 단계 미지정`, no guessed phase) with shimmering bar |
+| `blocked` | lawn (right) | alert with a `! 승인 대기` bubble (`! Needs approval` / `! Approval` in EN) |
+| `error` | lawn (right) | alert with red error badge and border (only on a real `status === "error"`; none reported today) |
+| other | lawn (right) | sitting (`상태 모름`) |
 
-The rightmost plot in the main shot above is a crowded space (monorepo, 10 terminals) drawn with mini cat slots.
+Crowded spaces step down through `full` (80×78), `compact` (56×58), and `mini` (46×46) cat slots (moving status/name into the tooltip while keeping the approval bubble visible) and widen or wrap onto extra rows. Up to 40 agents fit at the default panel size; if the panel is too narrow/short (`< 420` px wide or too short for a full-size row), exceeds 40 agents, or cannot fit all plots, it falls back to a static clickable list (first 100 rows). Decorative wandering cats stay on the ground strip below the plots and never cover agent cats. **움직임 켬/끔** disables all transitions, loops, drifting clouds, and wanderers, and motion also pauses while the window is hidden. All art is original to this repo; see [ASSETS.md](mods/board/ASSETS.md) and [NOTES-garden.md](mods/board/NOTES-garden.md).
 
-![The empty garden with no spaces: pixel sky, sun, clouds, fence and a ground strip of props, with a note that there are no spaces yet](docs/screenshots/cat-garden-empty.png)
+![Empty cat garden with no spaces: pixel sky, sun, clouds, fence, ground strip props, and an empty-state note](docs/screenshots/cat-garden-empty.png)
 
-![The kanban view after clicking the kanban toggle: agent cards in Needs you, Working, Done and Idle columns](docs/screenshots/cat-garden-kanban.png)
+![Kanban view after toggling from the cat garden: Needs you, Working, Done, and Idle columns](docs/screenshots/cat-garden-kanban.png)
 
-### Picker
+### Picker, search, and new session
 
-![The picker overlay listing spaces, tabs (with agent status), and recent Claude/Codex sessions](docs/screenshots/picker.png)
+![The Go to… picker overlay listing spaces, tabs with status, and recent Claude/Codex sessions](docs/screenshots/picker.png)
+*`⌘P` picker (`board-picker`): jump to a space, tab, or recent Claude/Codex session.*
 
-`⌘P` (the `board-picker` binding in `keys.json`) jumps to a space, a
-tab, or a recent Codex/Claude session.
+![Find in Path popup showing matches for isValidEmail on the left and file context on the right](docs/screenshots/find-in-path.png)
+*`⌘⇧F` Find in Path (`board-find-in-path`): repo search with live line-context preview.*
 
-### Find in Path
+![Go to File popup filtering auth.js and auth.test.js for query auth](docs/screenshots/goto-file.png)
+*`⌘⇧O` Go to File (`board-goto-file`): fuzzy path filter opening directly in `board-preview`.*
 
-![Find in Path: a search for isValidEmail with matching lines on the left and a file preview on the right](docs/screenshots/find-in-path.png)
-
-Search the focused repo. Matches are grouped by file; the right pane
-previews the selected hit.
-
-### Go to File
-
-![Go to File: the query auth listing auth.js and auth.test.js](docs/screenshots/goto-file.png)
-
-Type a path fragment to filter files in the focused repo and open one.
-
-### New session
-
-![New session dialog: start in the current folder or create a new git worktree](docs/screenshots/new-session.png)
-
-The session dialog offers a new tab in the current folder, or a new
-worktree when you want a branch of its own.
-
-## Layout
-
-| File | What it is |
-|---|---|
-| `layouts/board.json` | the whole window: sidebar, header, kanban grid, live terminal / diff split, file sidebar |
-| `themes/board-readable-dark.json` | the dark theme this layout uses |
-
-## Mods
-
-| Mod | Role |
-|---|---|
-| `mods/board` | cat garden, kanban grid, sidebar, header, path tabs, pane header, filter bar |
-| `mods/board-changes` | flat list of every uncommitted change |
-| `mods/board-files` | lazy file tree with git status marks and html open-in-browser |
-| `mods/board-preview` | diff viewer / full-file preview (shared by board-files, board-changes, board-timeline) |
-| `mods/board-timeline` | recent commit log with expandable file lists |
-| `mods/board-usage` | Claude/Codex skill & forge usage + estimated cost |
-| `mods/board-ide-menu` | the "IDE로 열기" popup |
-| `mods/board-menu` | right-click context menu for spaces/tabs |
-| `mods/board-picker` | `⌘P` mod/agent picker |
-| `mods/board-session` | new-session / worktree dialog |
-| `mods/board-worktree` | worktree base helper shared by the above |
-| `mods/board-todo` | today's markdown todo list under the commit timeline |
-| `mods/board-find-in-path` | repo-wide search with a split preview |
-| `mods/board-goto-file` | jump to a file by path fragment |
-| `mods/board-common` | single source of the shared limits, virtual-scroll math, panel state and `git status` helper (not a mod itself). Herdr only lets a mod import files inside its own folder, so each mod gets a byte-for-byte copy in `mods/<mod>/_common/` — edit `board-common`, then run `node scripts/sync-common.mjs`; a test fails if a copy drifts |
-
-Only this layout and these mods are tracked here — Herdr's own shipped
-layouts and mods (`main`, `terminals`, `win98`, `spaces`, `agents`, ...)
-are rewritten by Herdr on every start, so they're intentionally left out
-(see `.gitignore`).
+![New session dialog offering current folder or a new git worktree](docs/screenshots/new-session.png)
+*New session dialog (`board-session`): open a tab in the current folder or create a new git worktree.*
 
 ## Installing
 
-Copy into your Herdr home (`~/.config/herdr-app` by default, see
-`HERDR_APP_HOME`):
+Copy the layout, theme, and `board*` mods into your Herdr home (`~/.config/herdr-app` by default, or `$HERDR_APP_HOME`):
 
 ```sh
 git clone https://github.com/nowgnas/herdr-agent-board.git /tmp/herdr-agent-board
@@ -204,13 +109,14 @@ cp -R /tmp/herdr-agent-board/mods/board*/ ~/.config/herdr-app/mods/
 herdr-app do layout.switch --name board
 ```
 
-Then add these bindings to your own `keys.json` under a `"layout:board"`
-section (not tracked here, since it's a single shared file):
+Add these bindings to your own `keys.json` under `"layout:board"` (not tracked here, since `keys.json` is a shared user file):
 
 ```json
 {
   "layout:board": {
     "cmd-p": "mod.open:board-picker",
+    "cmd-shift-f": "mod.open:board-find-in-path",
+    "cmd-shift-o": "mod.open:board-goto-file",
     "cmd-d": "board.grid-split",
     "cmd-shift-b": "layout.toggle:board-files-column",
     "cmd-1": "board.path-tab-1",
@@ -226,49 +132,52 @@ section (not tracked here, since it's a single shared file):
 }
 ```
 
-## Using the cat garden
+## Usage
 
-- The agent area opens as the 고양이 정원 by default; the **고양이 정원 / 칸반** toggle in the agent area toolbar switches to the kanban.
-- **움직임 켬/끔** (right end of the garden toolbar) turns the cats' motion, clouds and wandering cats off.
-- Click a cat to focus its terminal.
-- Pose meanings: "잠 = 대기 · 걷기 = 작업 중 · 깃발 = 완료 · ! = 승인 대기".
-- Crowded plots use smaller cat slots; a too-narrow window, more than 40 agents, or a layout that can't fit shows a simple clickable list instead.
+- **Cat garden**: click any cat to focus its terminal; use **고양이 정원 / 칸반** in the toolbar to switch views, and **움직임 켬/끔** on the right to turn animation on or off.
+- **Kanban & filters**: search by tab/space/program/address or toggle status and branch chips; click a card to focus its terminal.
+- **Keyboard shortcuts**: `⌘P` opens the space/tab/session picker (`↑`/`↓`, `Enter`, `ctrl+d` to close a tab); `⌘⇧F` opens Find in Path; `⌘⇧O` opens Go to File; `⌘D` grid-splits panes in the active tab; `⌘⇧B` toggles the right-hand Files column; `⌘1`–`⌘9` switch matching path tabs.
+- **Workspace & review**: click a row in **변경된 파일**, **Files**, or an expanded **최근 커밋** item to open `board-preview` (`전체 파일 보기` / `Diff 보기`, `Shift`+wheel to scroll wide diffs sideways). Use header **IDE로 열기** and **KO | EN**, sidebar `+` to add a space or session/worktree, right-click spaces/tabs for context actions, and Todo's `📁` button to choose a markdown folder.
+
+## Layout and mods
+
+| File | Role |
+| --- | --- |
+| `layouts/board.json` | Window layout: sidebar, header, agent area, terminal/preview split, files column |
+| `themes/board-readable-dark.json` | Dark theme used by the `board` layout |
+
+| Mod | Role |
+| --- | --- |
+| `mods/board` | Cat garden, kanban grid, sidebar, header, path tabs, pane header, filter bar |
+| `mods/board-changes` | Flat list of uncommitted changes in the focused repo |
+| `mods/board-common` | Shared source for limits, virtual scroll, panel state, i18n, and `git status` (synced to each mod's `_common/` via `node scripts/sync-common.mjs`, not a mod itself) |
+| `mods/board-files` | Lazy file tree with git status marks and browser open for `.html`/`.htm` |
+| `mods/board-find-in-path` | Repo-wide text search popup with split line-context preview |
+| `mods/board-goto-file` | Fuzzy file finder popup opening files in `board-preview` |
+| `mods/board-ide-menu` | "IDE로 열기" popup (IntelliJ IDEA, Rider, Cursor, VS Code) |
+| `mods/board-menu` | Right-click context menu for spaces, tabs, and panes |
+| `mods/board-picker` | `⌘P` space, tab, and recent Claude/Codex session picker |
+| `mods/board-preview` | Diff viewer and full-file / Markdown preview shared by file panels and search |
+| `mods/board-session` | New-session / new-worktree choice dialog |
+| `mods/board-timeline` | Recent 30 commits with expandable per-commit file lists |
+| `mods/board-todo` | Today's markdown checklist and companion pet under Recent commits |
+| `mods/board-usage` | Monthly Claude/Codex Skill & Forge usage and estimated dollar cost |
+| `mods/board-worktree` | Git worktree creation/open/remove dialog |
+
+Only this layout, theme, and `mods/board*` are tracked here — Herdr's own shipped layouts and mods are rewritten by Herdr on startup and excluded via `.gitignore`.
 
 ## Notes
 
-- `board-usage`'s cost numbers are **estimates** from published per-model
-  token pricing, not your actual bill — Codex pricing in particular uses
-  one flat approximate rate since no per-model rate table was available.
-- The usage/cost scan shells out to `python3`; the diff/changed-files/
-  timeline panels shell out to `git`.
-- `herdr-app check mods/<name>` validates each mod after any edit — see
-  Herdr's own `AGENTS.md` for the full authoring reference.
-
-## Limits, caches, polling
-
-- **Changed files / diff limits** — the changed-files list shows the first
-  200 entries, then `+N개 더` up to 5,000 (the same cap as the file tree's
-  marks); anything past that is counted but not listed. A diff is read at
-  most 400,000 characters (cut while reading via `head -c`, not after) and
-  shows up to 5,000 lines with `+N줄 더`. Long lists and diffs only build the
-  rows on screen (virtual scroll with the mouse wheel; shift+wheel scrolls a
-  diff sideways). All limits live in `mods/board-common/limits.js` (copied into each mod's `_common/`).
-- **Shared `git status`** — the changed-files panel and the file tree share
-  one `git rev-parse`/`git status --untracked-files=all` per repo (cached a
-  few seconds), instead of each running its own. In-flight runs and TTLs live
-  in module memory; the shared `board.git.status` snapshot is only rewritten
-  when the result actually changes (a shared-state write refreshes and saves
-  every mod), and a late result never replaces a newer one.
-- **Usage estimate cache** — `board-usage` keeps per-session-file aggregates
-  (cost, skill names, used-or-not flags; file names and folders only as
-  hashes) in `~/.cache/herdr-agent-board/usage-v2.json` (or
-  `$XDG_CACHE_HOME/herdr-agent-board/`, or `$HERDR_AGENT_BOARD_CACHE`).
-  Unchanged files (same mtime and size) aren't re-read; the cache resets
-  each month. Delete the file any time; it's rebuilt on the next refresh.
-- **Polling stops when hidden** — the changed-files, recent-commits, todo
-  and usage panels stop polling while collapsed, and the file panels while
-  the Files sidebar is hidden; they refresh right away when reopened.
-- **Session picker** lists the 200 most recent Codex/Claude sessions, with
-  `세션 더 보기` to load more.
-- Tests use only the standard library and Node built-ins:
-  `node --test tests/*.test.mjs` and `python3 -m unittest discover -s tests`.
+- **Cost estimates**: `board-usage` computes dollar costs from published per-model Claude token rates and one flat approximate Codex rate — they are estimates, not actual billing.
+- **External commands**: `board-usage` and `board-picker` shell out to `python3` (`usage.py`, `sessions.py`); git panels shell out to `git`; `board-find-in-path` uses `rg` (or `git ls-files` + `grep`); `board-files` uses `sh`/`powershell` for directory listing; IDE and HTML launchers call `open`/`xdg-open`/`cmd` or the IDE CLI.
+- **Limits, caches, and polling**:
+  - **Shared limits (`mods/board-common/limits.js`)**: `board-changes` and `board-files` marks cap at 5,000 entries (`STATUS_LIMIT`; `board-changes` shows 200 initially with `+N개 더` in steps of 1,000). `board-files` caps at 500 entries per folder (`FILES_PER_FOLDER`), 5,000 total (`FILES_TOTAL`), and 20 saved folder states (`FILES_SAVED_LIMIT`). `board-preview` caps reads at 400,000 chars (`DIFF_MAX_CHARS`, via `head -c` where `sh` is used) and 5,000 lines (`DIFF_MAX_LINES`, expandable via `+N줄 더`), using virtual scroll above 100 rows (`VIRTUAL_MIN_ROWS`) and above 40 kanban cards (`BOARD_VIRTUAL_MIN_CARDS`). `board-picker` loads the 200 most recent sessions (`PICKER_SESSION_LIMIT`) with `세션 더 보기` for 200 more.
+  - **Shared `git status`**: `board-changes` and `board-files` share one `git rev-parse`/`git status --untracked-files=all` per repo (5 s `STATUS_TTL`, in-memory request deduplication, updating `board.git.status` only when the signature changes).
+  - **Usage cache**: `board-usage` caches per-session aggregates (cost, skill names, used flags, hashed path/ancestor keys) in `~/.cache/herdr-agent-board/usage-v4.json` (overridable via `XDG_CACHE_HOME` or `HERDR_AGENT_BOARD_CACHE`), skipping unchanged files (same mtime and size) and resetting monthly.
+  - **Visibility-aware polling**: `board-changes` (10 s), `board-files` (10 s fallback / 30 s git), `board-timeline` (60 s), `board-todo` (15 s), and `board-usage` (120 s) pause polling when collapsed or hidden and refresh immediately when reopened.
+- **Development & tests**:
+  - `herdr-app check mods/<name>` validates a mod.
+  - `node scripts/sync-common.mjs` syncs `mods/board-common/` to every `mods/<mod>/_common/`.
+  - `node scripts/build-cat-sheet.mjs` regenerates `mods/board/cats.svg` and `mods/board/garden.svg`.
+  - Tests use only Node built-ins and Python's standard library: `node --test tests/*.test.mjs` and `python3 -m unittest discover -s tests`.
+- **Art & credits**: All pixel art (`mods/board/cats.svg`, `mods/board/garden.svg`, `mods/board/preview.svg`) was drawn originally for this repo with no third-party assets; see [mods/board/ASSETS.md](mods/board/ASSETS.md).
