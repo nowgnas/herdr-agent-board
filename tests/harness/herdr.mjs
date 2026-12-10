@@ -9,7 +9,7 @@ export const props = () => S().props ?? {};
 export const layout = () => S().layout ?? { id: "root", children: [] };
 export const theme = () => new Proxy({}, { get: (_t, k) => (typeof k === "string" ? `#${k}` : undefined) });
 export const settings = () => ({ font_family: "mono", zoom: 1 });
-export const window = () => ({ platform: S().platform ?? "macos" });
+export const window = () => ({ platform: S().platform ?? "macos", visible: S().visible ?? true });
 export const checking = () => false;
 export const exec = (...args) => S().exec(...args);
 export const readTextFile = (...args) => S().readTextFile(...args);
