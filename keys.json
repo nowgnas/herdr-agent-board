@@ -1,4 +1,8 @@
 {
+  "terminal": {
+    "cmd-c": "terminal.copy",
+    "cmd-v": "terminal.paste"
+  },
   "layout:board": {
     "cmd-p": "mod.open:board-picker",
     "cmd-shift-f": "mod.open:board-find-in-path",
