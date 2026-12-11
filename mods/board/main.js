@@ -1,33 +1,70 @@
 import { labelIndex } from "./labels.js";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { agents, spaces, panes, props, run, openOverlay, focused, theme, pickFolder, notify, setAgentOrder, layout, nextCommand, checking, settings, shared, setShared, window as herdrWindow } from "herdr";
+import { agents, spaces, panes, props, run, openOverlay, focused, theme, pickFolder, notify, setAgentOrder, layout, nextCommand, checking, settings, appHome, readTextFile, writeTextFile, watchFolder } from "herdr";
 import { BOARD_VIRTUAL_MIN_CARDS } from "./_common/limits.js";
 import { virtualSlice, wheelScroll, scrollThumb } from "./_common/virtual.js";
 import { lang, setLang, tr } from "./_common/i18n.js";
 import { GardenView, cardsView, viewToggle } from "./garden-view.js";
 
-const THEME_PREF_KEY = "board.theme.preference";
-const THEME_MODES = ["system", "dark", "light"];
-const getThemePref = () => shared(THEME_PREF_KEY) || "system";
-const setThemePref = (mode) => setShared(THEME_PREF_KEY, mode);
+const THEME_MODES = [
+  ["system", "☀️🌙"],
+  ["dark", "🌙"],
+  ["light", "☀️"],
+];
 
-let lastAppliedTheme = null;
-function applyThemePreference(pref, cx) {
-  if (pref === "system") {
-    if (lastAppliedTheme) {
-      const isDark = herdrWindow()?.colorScheme === "dark" || 
-        (herdrWindow()?.colorScheme !== "light" && matchMedia?.("(prefers-color-scheme: dark)")?.matches);
-      run("app.theme", { name: isDark ? "board-readable-dark" : "board-readable-light" });
-      lastAppliedTheme = null;
+function parseSettings(raw) {
+  if (raw === null || raw === "") return { person: {}, broken: false };
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { person: {}, broken: true };
+    return { person: parsed, broken: false };
+  } catch {
+    return { person: {}, broken: true };
+  }
+}
+
+function appearanceFromPerson(person) {
+  return person?.appearance === "light" || person?.appearance === "dark" ? person.appearance : "system";
+}
+
+// Herdr's settings UI edits settings.json's "appearance" directly ("light" / "dark" / absent for System)
+// because app.theme only sets one half of a layout's { light, dark } theme pair.
+async function saveAppearanceToSettings(mode) {
+  const file = `${appHome()}/settings.json`;
+  let error;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let raw, parsed;
+    try {
+      raw = await readTextFile(file);
+      parsed = parseSettings(raw);
+      if (parsed.broken) {
+        return { ok: false, appearance: null, error: { title: tr("settings.json에 오류가 있어 저장하지 않았습니다", "settings.json has errors: fix it first") } };
+      }
+    } catch (e) {
+      return { ok: false, appearance: null, error: { title: tr("settings.json을 읽을 수 없습니다", "Cannot read settings.json"), body: String(e?.message ?? e) } };
     }
-    return;
+    const alreadySame = mode === "system"
+      ? !Object.prototype.hasOwnProperty.call(parsed.person, "appearance")
+      : parsed.person.appearance === mode;
+    if (alreadySame) return { ok: true, appearance: mode, error: null };
+    const next = JSON.parse(JSON.stringify(parsed.person));
+    if (mode === "system") delete next.appearance;
+    else next.appearance = mode;
+    try {
+      await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", raw);
+      return { ok: true, appearance: mode, error: null };
+    } catch (e) {
+      error = e;
+    }
   }
-  const themeName = pref === "dark" ? "board-readable-dark" : "board-readable-light";
-  if (lastAppliedTheme !== themeName) {
-    run("app.theme", { name: themeName });
-    lastAppliedTheme = themeName;
-  }
+  let current = null;
+  try {
+    const raw = await readTextFile(file);
+    const parsed = parseSettings(raw);
+    if (!parsed.broken) current = appearanceFromPerson(parsed.person);
+  } catch {}
+  return { ok: false, appearance: current, error: { title: tr("settings.json에 저장하지 못했습니다", "Not saved to settings.json"), body: String(error?.message ?? error) } };
 }
 
 function findNode(node, id) {
@@ -84,17 +121,16 @@ export default class Board extends View {
       // board-cards 블록의 기본 보기는 고양이 정원, 토글로 기존 칸반
       this.garden = new GardenView();
     }
+    if (role === "header") {
+      this.appearance = null;
+      this.pendingAppearance = null;
+      this.savingAppearance = false;
+      this.settingsWatch = null;
+      this.closed = false;
+    }
     if (checking()) return;
     if (role === "header") {
-      const pref = getThemePref();
-      if (pref !== "system") applyThemePreference(pref, cx);
-      if (typeof matchMedia !== "undefined") {
-        const mediaQuery = matchMedia("(prefers-color-scheme: dark)");
-        const handleChange = () => {
-          if (getThemePref() === "system") cx.notify();
-        };
-        mediaQuery.addEventListener?.("change", handleChange);
-      }
+      this.watchAppearance(cx);
     }
     if (role === "sidebar") {
       cx.spawn(async () => {
@@ -267,7 +303,75 @@ export default class Board extends View {
           })).child("+")))
       .child(v_flex().flex_1().min_h(0).px(6).overflow_y_scrollbar().children(rows));
   }
-  close() { this.garden?.stop(); }
+  async refreshAppearance() {
+    if (this.savingAppearance || this.pendingAppearance !== null) return false;
+    try {
+      const raw = await readTextFile(`${appHome()}/settings.json`);
+      const parsed = parseSettings(raw);
+      if (parsed.broken) return false;
+      const next = appearanceFromPerson(parsed.person);
+      if (next === this.appearance) return false;
+      this.appearance = next;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  watchAppearance(cx) {
+    cx.spawn(async (cx) => {
+      if (await this.refreshAppearance()) cx.notify();
+      while (!this.closed) {
+        let changed;
+        try {
+          this.settingsWatch = watchFolder(appHome());
+          changed = await this.settingsWatch;
+        } catch {
+          break;
+        } finally {
+          this.settingsWatch = null;
+        }
+        if (this.closed || !changed?.length) break;
+        const dir = appHome();
+        if (!changed.some(p => p === dir || p.endsWith("/settings.json") || p.endsWith("\\settings.json"))) continue;
+        if (await this.refreshAppearance()) cx.notify();
+      }
+    });
+  }
+  setAppearance(mode, cx) {
+    const prev = this.appearance;
+    this.appearance = mode;
+    this.pendingAppearance = mode;
+    cx.notify();
+    if (this.savingAppearance) return;
+    this.savingAppearance = true;
+    cx.spawn(async (cx) => {
+      let fallback = prev;
+      try {
+        while (this.pendingAppearance !== null) {
+          const target = this.pendingAppearance;
+          this.pendingAppearance = null;
+          const res = await saveAppearanceToSettings(target);
+          if (res.ok) {
+            fallback = res.appearance;
+          } else {
+            this.pendingAppearance = null;
+            this.appearance = res.appearance ?? fallback;
+            notify({ ...res.error, level: "error" });
+            break;
+          }
+        }
+      } finally {
+        this.savingAppearance = false;
+        cx.notify();
+      }
+    });
+  }
+  close() {
+    this.closed = true;
+    this.settingsWatch?.cancel();
+    this.settingsWatch = null;
+    this.garden?.stop();
+  }
   render(cx) {
     const role = props()?.role;
     if (role === "sidebar") return this.sidebar();
@@ -295,20 +399,16 @@ export default class Board extends View {
           .on_click(() => run("layout.toggle", { id: "board-files-column" })).child("Files"))
         .child(h_flex().id("board-theme-toggle").flex_none().rounded(4).overflow_hidden().border(1).border_color(colors().line)
           .tooltip(tr("테마 전환 (시스템 / 다크 / 라이트)", "Switch theme (System / Dark / Light)"))
-          .children([
-            ["system", "☀️🌙", "☀️🌙"],
-            ["dark", "🌙", "🌙"],
-            ["light", "☀️", "☀️"]
-          ].map(([mode, ko, en]) => div().id(`board-theme-${mode}`).px(5).py(4).cursor_pointer().text_size(9)
-            .bg(getThemePref() === mode ? theme().selected : colors().bg)
-            .text_color(getThemePref() === mode ? colors().ink : colors().muted)
+          .children(THEME_MODES.map(([mode, label]) => div().id(`board-theme-${mode}`).px(5).py(4).cursor_pointer().text_size(9)
+            .bg(this.appearance === mode ? theme().selected : colors().bg)
+            .text_color(this.appearance === mode ? colors().ink : colors().muted)
             .hover(s => s.bg(theme().hover))
             .tooltip(tr(
               mode === "system" ? "시스템 설정 따라가기" : mode === "dark" ? "다크 테마" : "라이트 테마",
               mode === "system" ? "Follow system setting" : mode === "dark" ? "Dark theme" : "Light theme"
             ))
-            .on_click((_e, cx) => { setThemePref(mode); applyThemePreference(mode, cx); cx.notify(); })
-            .child(tr(ko, en)))))
+            .on_click((_e, cx) => this.setAppearance(mode, cx))
+            .child(label))))
         .child(h_flex().id("board-lang-toggle").flex_none().rounded(4).overflow_hidden().border(1).border_color(colors().line)
           .tooltip(tr("언어 전환", "Switch language"))
           .children(["ko", "en"].map(l => div().id(`board-lang-${l}`).px(6).py(4).cursor_pointer().text_size(9.5).font_semibold()
