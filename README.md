@@ -39,9 +39,10 @@ A custom **"board"** layout and companion mods for [Herdr](https://herdr.dev) �
 - **IDE로 열기 (Open in IDE)** — header menu opening the current space's folder in IntelliJ IDEA, Rider, Cursor, or VS Code.
 - **Context menu** — right-click a space or tab to rename, open/close tabs, or create/open/remove git worktrees.
 
-**Todo, localization & worktrees**
+**Todo, localization, theming & worktrees**
 - **Todo** — today's markdown checklist (`YYYY/MM/YYYY-MM-DD.md`) under Recent commits, with an optional pixel pet companion (`.pet.json`) that grows as items are checked off.
 - **KO / EN** — header toggle switches board UI labels between Korean (`ko`, default) and English (`en`).
+- **Theme (System / Dark / Light)** — header toggle updates `appearance` in `settings.json` (`dark`, `light`, or unset for System so Herdr follows the OS appearance), switching `board` between `board-readable-dark` and `board-readable-light`.
 - **Worktree-aware** — git worktree spaces get a deterministic per-branch color dot shared across the sidebar, path tabs, kanban cards, and filter bar.
 
 ## Screenshots
@@ -53,15 +54,15 @@ A custom **"board"** layout and companion mods for [Herdr](https://herdr.dev) �
 Spaces and skill/cost sit on the left; the header, agent area (`고양이 정원` or `칸반`), path tabs, live terminal, and optional diff/file preview take the center; changed files, the file tree, recent commits, and today's todo sit on the right (toggled via `Files` or `⌘⇧B`). Screenshots use a demo workspace (`demo-app` / `docs-site`).
 
 ```
-┌─ Left sidebar ────┬─────────────── Center workspace ────────────────┬─ Files column ──┐
-│ Spaces & tabs     │ Header: space / Agent board · IDE · Files · KO  │ Changed files   │
-│                   ├─────────────────────────────────────────────────┤                 │
-│ Skills · harness  │ Cat garden (default) / Kanban + filter bar      │ File tree       │
-│ usage + cost      ├─────────────────────────────────────────────────┤                 │
-│                   │ Live workspace · path tabs (⌘1-9)               │ Recent commits  │
-│                   │ Live terminal        │ Diff / file preview      │                 │
-│                   │                      │ (toggleable)             │ Today's todo    │
-└───────────────────┴──────────────────────┴──────────────────────────┴─────────────────┘
+┌─ Left sidebar ────┬──────────────────── Center workspace ────────────────────┬─ Files column ──┐
+│ Spaces & tabs     │ Header: space / Agent board · IDE · Files · Theme · KO   │ Changed files   │
+│                   ├──────────────────────────────────────────────────────────┤                 │
+│ Skills · harness  │ Cat garden (default) / Kanban + filter bar               │ File tree       │
+│ usage + cost      ├──────────────────────────────────────────────────────────┤                 │
+│                   │ Live workspace · path tabs (⌘1-9)                        │ Recent commits  │
+│                   │ Live terminal            │ Diff / file preview           │                 │
+│                   │                          │ (toggleable)                  │ Today's todo    │
+└───────────────────┴──────────────────────────┴───────────────────────────────┴─────────────────┘
 ```
 
 ### Cat garden (`고양이 정원`)
@@ -101,12 +102,12 @@ Crowded spaces step down through `full` (80×78), `compact` (56×58), and `mini`
 
 ## Installing
 
-Copy the layout, theme, and `board*` mods into your Herdr home (`~/.config/herdr-app` by default, or `$HERDR_APP_HOME`):
+Copy the layout, themes, and `board*` mods into your Herdr home (`~/.config/herdr-app` by default, or `$HERDR_APP_HOME`):
 
 ```sh
 git clone https://github.com/nowgnas/herdr-cat-garden.git /tmp/herdr-cat-garden
 cp -R /tmp/herdr-cat-garden/layouts/board.json ~/.config/herdr-app/layouts/
-cp -R /tmp/herdr-cat-garden/themes/board-readable-dark.json ~/.config/herdr-app/themes/
+cp -R /tmp/herdr-cat-garden/themes/board-readable-*.json ~/.config/herdr-app/themes/
 cp -R /tmp/herdr-cat-garden/mods/board*/ ~/.config/herdr-app/mods/
 herdr-app do layout.switch --name board
 ```
@@ -139,7 +140,7 @@ Add these bindings to your own `keys.json` under `"layout:board"` (not tracked h
 - **Cat garden**: click any cat to focus its terminal; use **고양이 정원 / 칸반** in the toolbar to switch views, and **움직임 켬/끔** on the right to turn animation on or off.
 - **Kanban & filters**: search by tab/space/program/address or toggle status and branch chips; click a card to focus its terminal.
 - **Keyboard shortcuts**: `⌘P` opens the space/tab/session picker (`↑`/`↓`, `Enter`, `ctrl+d` to close a tab); `⌘⇧F` opens Find in Path; `⌘⇧O` opens Go to File; `⌘D` grid-splits panes in the active tab; `⌘⇧B` toggles the right-hand Files column; `⌘1`–`⌘9` switch matching path tabs.
-- **Workspace & review**: click a row in **변경된 파일**, **Files**, or an expanded **최근 커밋** item to open `board-preview` (`전체 파일 보기` / `Diff 보기`, `Shift`+wheel to scroll wide diffs sideways). Use header **IDE로 열기** and **KO | EN**, sidebar `+` to add a space or session/worktree, right-click spaces/tabs for context actions, and Todo's `📁` button to choose a markdown folder.
+- **Workspace & review**: click a row in **변경된 파일**, **Files**, or an expanded **최근 커밋** item to open `board-preview` (`전체 파일 보기` / `Diff 보기`, `Shift`+wheel to scroll wide diffs sideways). Use header **IDE로 열기**, the theme toggle (**시스템 / 다크 / 라이트**, **Auto / Dark / Light** in English), and **KO | EN**, sidebar `+` to add a space or session/worktree, right-click spaces/tabs for context actions, and Todo's `📁` button to choose a markdown folder.
 
 ## Layout and mods
 
@@ -147,6 +148,7 @@ Add these bindings to your own `keys.json` under `"layout:board"` (not tracked h
 | --- | --- |
 | `layouts/board.json` | Window layout: sidebar, header, agent area, terminal/preview split, files column |
 | `themes/board-readable-dark.json` | Dark theme used by the `board` layout |
+| `themes/board-readable-light.json` | Light theme used by the `board` layout |
 
 | Mod | Role |
 | --- | --- |

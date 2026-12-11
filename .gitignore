@@ -10,6 +10,7 @@
 !layouts/board.json
 !themes/
 !themes/board-readable-dark.json
+!themes/board-readable-light.json
 !mods/
 !mods/board/
 !mods/board/**

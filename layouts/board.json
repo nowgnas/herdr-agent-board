@@ -3,7 +3,7 @@
   "type": "row",
   "titlebar": "none",
   "theme": {
-    "light": "paper",
+    "light": "board-readable-light",
     "dark": "board-readable-dark"
   },
   "preview": "mods/board/preview.svg",
