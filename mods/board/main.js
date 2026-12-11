@@ -8,10 +8,11 @@ import { lang, setLang, tr } from "./_common/i18n.js";
 import { GardenView, cardsView, viewToggle } from "./garden-view.js";
 
 const THEME_MODES = [
-  ["system", "☀️🌙"],
-  ["dark", "🌙"],
-  ["light", "☀️"],
+  ["system", () => tr("시스템", "Auto")],
+  ["dark", () => tr("다크", "Dark")],
+  ["light", () => tr("라이트", "Light")],
 ];
+const WATCH_RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 
 function parseSettings(raw) {
   if (raw === null || raw === "") return { person: {}, broken: false };
@@ -125,6 +126,7 @@ export default class Board extends View {
       this.appearance = null;
       this.pendingAppearance = null;
       this.savingAppearance = false;
+      this.appearanceGen = 0;
       this.settingsWatch = null;
       this.closed = false;
     }
@@ -305,8 +307,11 @@ export default class Board extends View {
   }
   async refreshAppearance() {
     if (this.savingAppearance || this.pendingAppearance !== null) return false;
+    const gen = this.appearanceGen;
     try {
       const raw = await readTextFile(`${appHome()}/settings.json`);
+      // 읽는 동안 사용자가 선택했거나 저장 중이면 이 값은 낡았으므로 버립니다.
+      if (gen !== this.appearanceGen || this.savingAppearance || this.pendingAppearance !== null) return false;
       const parsed = parseSettings(raw);
       if (parsed.broken) return false;
       const next = appearanceFromPerson(parsed.person);
@@ -320,13 +325,18 @@ export default class Board extends View {
   watchAppearance(cx) {
     cx.spawn(async (cx) => {
       if (await this.refreshAppearance()) cx.notify();
+      let failures = 0;
       while (!this.closed) {
         let changed;
         try {
           this.settingsWatch = watchFolder(appHome());
           changed = await this.settingsWatch;
+          failures = 0;
         } catch {
-          break;
+          if (this.closed || failures >= WATCH_RETRY_MS.length) break;
+          const wait = WATCH_RETRY_MS[failures++];
+          await new Promise(resolve => cx.timer.after(wait, () => resolve()));
+          continue;
         } finally {
           this.settingsWatch = null;
         }
@@ -340,6 +350,7 @@ export default class Board extends View {
   setAppearance(mode, cx) {
     const prev = this.appearance;
     this.appearance = mode;
+    this.appearanceGen++;
     this.pendingAppearance = mode;
     cx.notify();
     if (this.savingAppearance) return;
@@ -364,6 +375,8 @@ export default class Board extends View {
         this.savingAppearance = false;
         cx.notify();
       }
+      // 저장 중 놓친 외부 변경까지 파일 기준으로 다시 맞춥니다.
+      if (!this.closed && await this.refreshAppearance()) cx.notify();
     });
   }
   close() {
@@ -399,7 +412,7 @@ export default class Board extends View {
           .on_click(() => run("layout.toggle", { id: "board-files-column" })).child("Files"))
         .child(h_flex().id("board-theme-toggle").flex_none().rounded(4).overflow_hidden().border(1).border_color(colors().line)
           .tooltip(tr("테마 전환 (시스템 / 다크 / 라이트)", "Switch theme (System / Dark / Light)"))
-          .children(THEME_MODES.map(([mode, label]) => div().id(`board-theme-${mode}`).px(5).py(4).cursor_pointer().text_size(9)
+          .children(THEME_MODES.map(([mode, labelOf]) => div().id(`board-theme-${mode}`).px(5).py(4).cursor_pointer().text_size(9)
             .bg(this.appearance === mode ? theme().selected : colors().bg)
             .text_color(this.appearance === mode ? colors().ink : colors().muted)
             .hover(s => s.bg(theme().hover))
@@ -408,7 +421,7 @@ export default class Board extends View {
               mode === "system" ? "Follow system setting" : mode === "dark" ? "Dark theme" : "Light theme"
             ))
             .on_click((_e, cx) => this.setAppearance(mode, cx))
-            .child(label))))
+            .child(labelOf()))))
         .child(h_flex().id("board-lang-toggle").flex_none().rounded(4).overflow_hidden().border(1).border_color(colors().line)
           .tooltip(tr("언어 전환", "Switch language"))
           .children(["ko", "en"].map(l => div().id(`board-lang-${l}`).px(6).py(4).cursor_pointer().text_size(9.5).font_semibold()
