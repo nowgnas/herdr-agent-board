@@ -1,11 +1,34 @@
 import { labelIndex } from "./labels.js";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { agents, spaces, panes, props, run, openOverlay, focused, theme, pickFolder, notify, setAgentOrder, layout, nextCommand, checking, settings } from "herdr";
+import { agents, spaces, panes, props, run, openOverlay, focused, theme, pickFolder, notify, setAgentOrder, layout, nextCommand, checking, settings, shared, setShared, window as herdrWindow } from "herdr";
 import { BOARD_VIRTUAL_MIN_CARDS } from "./_common/limits.js";
 import { virtualSlice, wheelScroll, scrollThumb } from "./_common/virtual.js";
 import { lang, setLang, tr } from "./_common/i18n.js";
 import { GardenView, cardsView, viewToggle } from "./garden-view.js";
+
+const THEME_PREF_KEY = "board.theme.preference";
+const THEME_MODES = ["system", "dark", "light"];
+const getThemePref = () => shared(THEME_PREF_KEY) || "system";
+const setThemePref = (mode) => setShared(THEME_PREF_KEY, mode);
+
+let lastAppliedTheme = null;
+function applyThemePreference(pref, cx) {
+  if (pref === "system") {
+    if (lastAppliedTheme) {
+      const isDark = herdrWindow()?.colorScheme === "dark" || 
+        (herdrWindow()?.colorScheme !== "light" && matchMedia?.("(prefers-color-scheme: dark)")?.matches);
+      run("app.theme", { name: isDark ? "board-readable-dark" : "board-readable-light" });
+      lastAppliedTheme = null;
+    }
+    return;
+  }
+  const themeName = pref === "dark" ? "board-readable-dark" : "board-readable-light";
+  if (lastAppliedTheme !== themeName) {
+    run("app.theme", { name: themeName });
+    lastAppliedTheme = themeName;
+  }
+}
 
 function findNode(node, id) {
   if (node?.id === id) return node;
@@ -62,6 +85,17 @@ export default class Board extends View {
       this.garden = new GardenView();
     }
     if (checking()) return;
+    if (role === "header") {
+      const pref = getThemePref();
+      if (pref !== "system") applyThemePreference(pref, cx);
+      if (typeof matchMedia !== "undefined") {
+        const mediaQuery = matchMedia("(prefers-color-scheme: dark)");
+        const handleChange = () => {
+          if (getThemePref() === "system") cx.notify();
+        };
+        mediaQuery.addEventListener?.("change", handleChange);
+      }
+    }
     if (role === "sidebar") {
       cx.spawn(async () => {
         for (;;) {
@@ -259,6 +293,22 @@ export default class Board extends View {
           .text_size(10.5).text_color(colors().ink).hover(s => s.bg(theme().hover))
           .tooltip(tr("파일 사이드바 열기 / 접기 (⌘⇧B)", "Show / hide the files sidebar (⌘⇧B)"))
           .on_click(() => run("layout.toggle", { id: "board-files-column" })).child("Files"))
+        .child(h_flex().id("board-theme-toggle").flex_none().rounded(4).overflow_hidden().border(1).border_color(colors().line)
+          .tooltip(tr("테마 전환 (시스템 / 다크 / 라이트)", "Switch theme (System / Dark / Light)"))
+          .children([
+            ["system", "☀️🌙", "☀️🌙"],
+            ["dark", "🌙", "🌙"],
+            ["light", "☀️", "☀️"]
+          ].map(([mode, ko, en]) => div().id(`board-theme-${mode}`).px(5).py(4).cursor_pointer().text_size(9)
+            .bg(getThemePref() === mode ? theme().selected : colors().bg)
+            .text_color(getThemePref() === mode ? colors().ink : colors().muted)
+            .hover(s => s.bg(theme().hover))
+            .tooltip(tr(
+              mode === "system" ? "시스템 설정 따라가기" : mode === "dark" ? "다크 테마" : "라이트 테마",
+              mode === "system" ? "Follow system setting" : mode === "dark" ? "Dark theme" : "Light theme"
+            ))
+            .on_click((_e, cx) => { setThemePref(mode); applyThemePreference(mode, cx); cx.notify(); })
+            .child(tr(ko, en)))))
         .child(h_flex().id("board-lang-toggle").flex_none().rounded(4).overflow_hidden().border(1).border_color(colors().line)
           .tooltip(tr("언어 전환", "Switch language"))
           .children(["ko", "en"].map(l => div().id(`board-lang-${l}`).px(6).py(4).cursor_pointer().text_size(9.5).font_semibold()
