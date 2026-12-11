@@ -140,7 +140,7 @@ Add these bindings to your own `keys.json` under `"layout:board"` (not tracked h
 - **Cat garden**: click any cat to focus its terminal; use **고양이 정원 / 칸반** in the toolbar to switch views, and **움직임 켬/끔** on the right to turn animation on or off.
 - **Kanban & filters**: search by tab/space/program/address or toggle status and branch chips; click a card to focus its terminal.
 - **Keyboard shortcuts**: `⌘P` opens the space/tab/session picker (`↑`/`↓`, `Enter`, `ctrl+d` to close a tab); `⌘⇧F` opens Find in Path; `⌘⇧O` opens Go to File; `⌘D` grid-splits panes in the active tab; `⌘⇧B` toggles the right-hand Files column; `⌘1`–`⌘9` switch matching path tabs.
-- **Workspace & review**: click a row in **변경된 파일**, **Files**, or an expanded **최근 커밋** item to open `board-preview` (`전체 파일 보기` / `Diff 보기`, `Shift`+wheel to scroll wide diffs sideways). Use header **IDE로 열기**, the theme toggle (**☀️🌙** System / **🌙** Dark / **☀️** Light), and **KO | EN**, sidebar `+` to add a space or session/worktree, right-click spaces/tabs for context actions, and Todo's `📁` button to choose a markdown folder.
+- **Workspace & review**: click a row in **변경된 파일**, **Files**, or an expanded **최근 커밋** item to open `board-preview` (`전체 파일 보기` / `Diff 보기`, `Shift`+wheel to scroll wide diffs sideways). Use header **IDE로 열기**, the theme toggle (**시스템 / 다크 / 라이트**, **Auto / Dark / Light** in English), and **KO | EN**, sidebar `+` to add a space or session/worktree, right-click spaces/tabs for context actions, and Todo's `📁` button to choose a markdown folder.
 
 ## Layout and mods
 
