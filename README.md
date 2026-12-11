@@ -42,7 +42,7 @@ A custom **"board"** layout and companion mods for [Herdr](https://herdr.dev) �
 **Todo, localization, theming & worktrees**
 - **Todo** — today's markdown checklist (`YYYY/MM/YYYY-MM-DD.md`) under Recent commits, with an optional pixel pet companion (`.pet.json`) that grows as items are checked off.
 - **KO / EN** — header toggle switches board UI labels between Korean (`ko`, default) and English (`en`).
-- **Theme (Dark / Light / System)** — header toggle switches between dark theme, light theme, or follows the OS setting (via `prefers-color-scheme`). The preference is persisted and updates live when the OS setting changes in System mode.
+- **Theme (System / Dark / Light)** — header toggle updates `appearance` in `settings.json` (`dark`, `light`, or unset for System so Herdr follows the OS appearance), switching `board` between `board-readable-dark` and `board-readable-light`.
 - **Worktree-aware** — git worktree spaces get a deterministic per-branch color dot shared across the sidebar, path tabs, kanban cards, and filter bar.
 
 ## Screenshots
@@ -54,15 +54,15 @@ A custom **"board"** layout and companion mods for [Herdr](https://herdr.dev) �
 Spaces and skill/cost sit on the left; the header, agent area (`고양이 정원` or `칸반`), path tabs, live terminal, and optional diff/file preview take the center; changed files, the file tree, recent commits, and today's todo sit on the right (toggled via `Files` or `⌘⇧B`). Screenshots use a demo workspace (`demo-app` / `docs-site`).
 
 ```
-┌─ Left sidebar ────┬─────────────── Center workspace ─────────────────┬─ Files column ──┐
-│ Spaces & tabs     │ Header: space / Agent board · IDE · Files · 🌙 · KO │ Changed files   │
-│                   ├──────────────────────────────────────────────────┤                 │
-│ Skills · harness  │ Cat garden (default) / Kanban + filter bar       │ File tree       │
-│ usage + cost      ├─────────────────────────────────────────────────┤                 │
-│                   │ Live workspace · path tabs (⌘1-9)               │ Recent commits  │
-│                   │ Live terminal        │ Diff / file preview      │                 │
-│                   │                      │ (toggleable)             │ Today's todo    │
-└───────────────────┴──────────────────────┴──────────────────────────┴─────────────────┘
+┌─ Left sidebar ────┬──────────────────── Center workspace ────────────────────┬─ Files column ──┐
+│ Spaces & tabs     │ Header: space / Agent board · IDE · Files · Theme · KO   │ Changed files   │
+│                   ├──────────────────────────────────────────────────────────┤                 │
+│ Skills · harness  │ Cat garden (default) / Kanban + filter bar               │ File tree       │
+│ usage + cost      ├──────────────────────────────────────────────────────────┤                 │
+│                   │ Live workspace · path tabs (⌘1-9)                        │ Recent commits  │
+│                   │ Live terminal            │ Diff / file preview           │                 │
+│                   │                          │ (toggleable)                  │ Today's todo    │
+└───────────────────┴──────────────────────────┴───────────────────────────────┴─────────────────┘
 ```
 
 ### Cat garden (`고양이 정원`)
